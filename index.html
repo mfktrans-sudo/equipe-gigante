@@ -876,6 +876,17 @@
     </div>
     <div class="grid cols-4" id="pStats"></div>
   </div>
+  <details class="panel" id="pTrocaPlaca">
+    <summary style="cursor:pointer;font-weight:700;font-size:14.5px;">Alterar placa <span style="font-weight:400;color:var(--text-2);font-size:12.5px;">— troca de veículo solicitada pelo Roadshow (cubagem ou região de atendimento)</span></summary>
+    <div class="desc" style="color:var(--text-2);font-size:12.5px;margin:8px 0 12px;max-width:820px;">A carga (PRÉs, região, nº da carga, doca e onda) permanece como está; só a <b>placa</b> é trocada e a <b>transportadora</b> passa a ser a da nova placa no Cadastro de Placas. Se a nova placa já tiver carga na lista, as duas placas são trocadas entre as cargas.</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+      <div><label>Placa atual (na lista)</label><input id="pTpDe" class="mono" list="pTpLista" placeholder="Ex.: TBH8D03" autocomplete="off" style="width:170px;text-transform:uppercase;" onkeydown="if(event.key==='Enter'){document.getElementById('pTpPara').focus();}"></div>
+      <div><label>Nova placa</label><input id="pTpPara" class="mono" placeholder="Ex.: UAB1F04" autocomplete="off" style="width:170px;text-transform:uppercase;" onkeydown="if(event.key==='Enter'){pTrocarPlaca();}"></div>
+      <button class="primary" onclick="pTrocarPlaca()">Alterar placa</button>
+    </div>
+    <datalist id="pTpLista"></datalist>
+    <div id="pTpHist" style="margin-top:14px;"></div>
+  </details>
   <div class="panel" id="pFilialPanel">
     <div class="panel-head">
       <div><h2>Cargas do dia por filial</h2>
@@ -1152,7 +1163,7 @@
   <div class="panel">
     <div class="panel-head">
       <div><h2>Protocolo de Bancada</h2>
-        <div class="desc"><b>Histórico de Bancada LV</b> — usado na bancada para marcar onde cada carga foi embalada (linha vermelha). A ferramenta preenche <b>DOCA CAJ-1</b>, <b>PRÉ- CAJ-33</b>, <b>PRÉ- CAJ-05</b> e <b>PRÉ- CAJ-D0</b> com as mesmas cargas da <b>Lista de Carga</b> (ordem: onda &gt; doca). O relatório tem 50 cargas por bloco: da 1ª à 50ª ficam no bloco da esquerda e, a partir da 51ª, a ferramenta continua a sequência no bloco da direita (são duas páginas do mesmo relatório). Passou de 100 cargas, o Excel ganha uma nova aba com o mesmo layout. As colunas 33 / 05 / D0 saem em branco, para marcação à mão.</div></div>
+        <div class="desc"><b>Histórico de Bancada LV</b> — usado na bancada para marcar onde cada carga foi embalada (linha vermelha). A ferramenta preenche <b>DOCA CAJ-1</b>, <b>PRÉ- CAJ-33</b>, <b>PRÉ- CAJ-D0</b> e <b>PRÉ- CAJ-05</b> com as mesmas cargas da <b>Lista de Carga</b> (ordem: onda &gt; doca). O relatório tem 50 cargas por bloco: da 1ª à 50ª ficam no bloco da esquerda e, a partir da 51ª, a ferramenta continua a sequência no bloco da direita (são duas páginas do mesmo relatório). Passou de 100 cargas, o Excel ganha uma nova aba com o mesmo layout. As colunas 33 / D0 / 05 saem em branco, ao lado de cada número de pré, para marcação à mão.</div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <button class="primary" onclick="protoBaixarHistorico()">⬇ Baixar Excel</button>
         <button class="primary" onclick="protoImprimir(this)">Imprimir</button>
@@ -3246,6 +3257,9 @@ function consolidarUploads(){
   let cargasNovas=0, presAdicionados=0, semTransportadora=0, duplicidadesDetectadas=0;
 
   ganRecords.forEach(g=>{
+    /* placa trocada em "Alterar placa" (aba 1): o GAN ainda traz a placa original — o PRÉ segue para a placa atual da carga */
+    const cTroca = STATE.cargas.find(c=>c.placaOrig && placaKey(c.placaOrig)===placaKey(g.placa));
+    if(cTroca) g = Object.assign({}, g, {placa: cTroca.placa});
     const key = g.preRomaneio+'__'+g.filial;
     // já existe esse PRÉ em OUTRA placa? -> duplicidade
     if(presIndex[key] && placaKey(presIndex[key]) !== placaKey(g.placa)){
@@ -6156,9 +6170,77 @@ function pVincularTranspPlaca(placa, nome){
   renderCargasFilial();
   toast('Placa '+k+' cadastrada em '+nome+'. Clique em "Rodar alocação" para puxar a doca.', 'ok');
 }
+/* =========================================================
+   ALTERAR PLACA (aba 1 · Lista de Carga)
+   Troca a placa de uma carga já alocada (pedido do Roadshow: cubagem / região de atendimento). A carga inteira
+   (PRÉs, região, nº, doca e onda) fica como está; muda a placa e a transportadora passa a ser a da nova placa
+   (Cadastro de Placas). Se a nova placa já tem carga, as duas placas são trocadas entre as cargas.
+   A placa original (do GAN) fica guardada em carga.placaOrig, para o histórico e para a reconsolidação.
+   ========================================================= */
+function pTrocaPlacaAplicar(carga, aloc, nova){
+  if(!carga.placaOrig) carga.placaOrig = carga.placa;
+  carga.placa = nova;
+  if(placaKey(carga.placaOrig)===placaKey(nova)) delete carga.placaOrig;
+  const t = findTransportadoraDaPlaca(nova) || null;
+  carga.transportadora = t;
+  aloc.placa = nova; aloc.transportadora = t;
+}
+function pTrocarPlaca(){
+  const elDe=document.getElementById('pTpDe'), elPara=document.getElementById('pTpPara');
+  const de=placaKey(elDe.value), para=placaKey(elPara.value);
+  if(!STATE.alocacao.length){ toast('Rode a alocação antes: a troca de placa vale para as cargas da lista.','err'); return; }
+  if(!de || !para){ toast('Informe a placa atual e a nova placa.','err'); return; }
+  if(de===para){ toast('A placa atual e a nova são iguais.','err'); return; }
+  const cDe=getCargaPorPlaca(de), aDe=STATE.alocacao.find(a=>placaKey(a.placa)===de);
+  if(!cDe || !aDe){ toast('A placa '+de+' não está na lista de carga.','err'); return; }
+  const cPara=getCargaPorPlaca(para), aPara=cPara ? STATE.alocacao.find(a=>placaKey(a.placa)===para) : null;
+  if(cPara && !aPara){ toast('A placa '+para+' tem carga consolidada, mas ainda sem alocação. Rode a alocação e tente de novo.','err'); return; }
+  const num=a=>{ const it=pCargasNumeradas().find(x=>x.a===a); return it?it.n:'?'; };
+  const pos=a=>pDoca(a)!=null ? 'doca '+pDoca(a)+' · '+a.onda+'ª onda' : 'sem doca';
+  if(cPara){
+    if(!confirm('A placa '+para+' já está na carga '+num(aPara)+' ('+pos(aPara)+').\n\nTROCAR as placas entre as duas cargas?\n\n• Carga '+num(aDe)+' ('+pos(aDe)+'): '+de+' → '+para+'\n• Carga '+num(aPara)+' ('+pos(aPara)+'): '+para+' → '+de+'\n\nDoca e onda de cada carga são mantidas.')) return;
+  } else {
+    if(!/^[A-Z0-9]{7}$/.test(para) && !confirm('A placa "'+para+'" não tem 7 caracteres. Confirmar mesmo assim?')) return;
+    if(!confirm('Carga '+num(aDe)+' ('+pos(aDe)+'): trocar a placa '+de+' → '+para+'?\n\nDoca e onda da carga são mantidas.')) return;
+  }
+  const n1=num(aDe), n2=cPara?num(aPara):null;
+  const tsM=tsMapaPorPlaca(), avisos=[];
+  pTrocaPlacaAplicar(cDe, aDe, para);
+  if(cPara) pTrocaPlacaAplicar(cPara, aPara, de);
+  [[para,aDe],[de,aPara]].forEach(par=>{
+    const pl=par[0], a=par[1]; if(!a) return;
+    if(!findTransportadoraDaPlaca(pl)) avisos.push('a placa '+pl+' não está no Cadastro de Placas — escolha a transportadora na coluna TRANSP. da lista');
+    const e=tsM[pl];
+    if(e && e.doca!=null && (pDoca(a)!==e.doca || (e.onda && a.onda!==e.onda))) avisos.push('a placa '+pl+' consta na base TS com doca '+e.doca+(e.onda?' · '+e.onda+'ª onda':'')+', diferente da doca desta carga');
+  });
+  const ib=(STATE.iscas||[]).filter(i=>i.tipo==='placa' && (placaKey(i.placa)===de || (cPara && placaKey(i.placa)===para)));
+  if(ib.length) avisos.push('há isca cadastrada por placa ('+ib.map(i=>i.placa).join(', ')+') — confira na aba 4 · Iscas');
+  saveState();
+  elDe.value=''; elPara.value='';
+  atualizarTodasAsAbas();
+  toast(cPara ? 'Placas trocadas: carga '+n1+' agora é '+para+' e carga '+n2+' agora é '+de+'.' : 'Carga '+n1+': placa '+de+' → '+para+'.', 'ok');
+  if(avisos.length) setTimeout(()=>toast('Atenção: '+avisos.join('; ')+'.','err'), 400);
+}
+function pTrocaPlacaReverter(atual, orig){
+  document.getElementById('pTpDe').value=atual; document.getElementById('pTpPara').value=orig;
+  document.getElementById('pTpPara').focus();
+}
+function pTrocaPlacaRender(){
+  const dl=document.getElementById('pTpLista'), hist=document.getElementById('pTpHist');
+  if(!dl||!hist) return;
+  const itens=pCargasNumeradas();
+  dl.innerHTML=itens.map(it=>`<option value="${pEsc(it.a.placa)}">Carga ${it.n}${it.a.transportadora?' · '+pEsc(it.a.transportadora):''}</option>`).join('');
+  const trocas=itens.filter(it=>{ const c=STATE.cargas.find(x=>x.id===it.a.cargaId); return c && c.placaOrig && placaKey(c.placaOrig)!==placaKey(c.placa); });
+  if(!trocas.length){ hist.innerHTML='<div style="color:var(--text-2);font-size:12.5px;">Nenhuma placa alterada nesta operação.</div>'; return; }
+  hist.innerHTML=`<div style="font-size:12.5px;color:var(--text-2);margin-bottom:6px;">Placas alteradas nesta operação (${trocas.length})</div>
+  <div class="table-wrap"><table><thead><tr><th>Carga</th><th>Placa original</th><th>Placa atual</th><th>Transportadora</th><th></th></tr></thead><tbody>
+  ${trocas.map(it=>{ const c=STATE.cargas.find(x=>x.id===it.a.cargaId); return `<tr><td class="mono">${it.n}</td><td class="mono">${pEsc(c.placaOrig)}</td><td class="mono"><b>${pEsc(c.placa)}</b></td><td>${pEsc(it.a.transportadora||'—')}</td><td><button class="small" onclick="pTrocaPlacaReverter('${pEsc(c.placa)}','${pEsc(c.placaOrig)}')">Reverter</button></td></tr>`; }).join('')}
+  </tbody></table></div>`;
+}
 function renderCargasFilial(){
   const elT=document.getElementById('pFilialTabs'), elB=document.getElementById('pFilialTabela');
   if(!elT||!elB) return;
+  try{ pTrocaPlacaRender(); }catch(e){ console.error('pTrocaPlacaRender', e); }
   if(!STATE.alocacao.length){
     elT.innerHTML=''; elB.innerHTML='<div class="empty">Rode a alocação (botão “Rodar alocação” na aba Configurações › Upload &amp; Consolidação) para ver as cargas por filial.</div>'; return;
   }
@@ -6879,21 +6961,19 @@ async function protoXlsxBytes(L, dataBR){
     cel(4,1,'HISTÓRICO DE BANCADA LV',S.TIT), ...[5,6,7,8,9].map(c=>cel(c,1,'',S.TIT)),
     cel(10,1,'TOTAL CARGAS',S.IL), cel(11,1,'',S.IM), cel(12,1,'',S.IM), cel(13,1,'',S.IM), cel(14,1,L.length,S.IR) ]));
   // linha 2: cabeçalhos (dois blocos, coluna H = separador)
-  const H=['DOCA CAJ-1','PRÉ- CAJ-33','PRÉ- CAJ-05','PRÉ- CAJ-D0','33','05','D0'], c2=[];
+  const H=['DOCA CAJ-1','PRÉ- CAJ-33','33','PRÉ- CAJ-D0','D0','PRÉ- CAJ-05','05'], c2=[];
   H.forEach((t,i)=>c2.push(cel(i,2,t,S.HDR))); H.forEach((t,i)=>c2.push(cel(8+i,2,t,S.HDR)));
   rows.push(row(2,c2));
   for(let i=0;i<NB;i++){
     const r=R0+i, d=L[pg*PG+i], d2=L[pg*PG+NB+i], c=[];
-    c.push(cel(0,r,d?d.doca:'',S.DADO), cel(1,r,d?d.p33:'',S.DADO), cel(2,r,d?d.p05:'',S.DADO), cel(3,r,d?d.pD0:'',S.DADO));
-    [4,5,6].forEach(k=>c.push(cel(k,r,'',S.DADO)));
+    c.push(cel(0,r,d?d.doca:'',S.DADO), cel(1,r,d?d.p33:'',S.DADO), cel(2,r,'',S.DADO), cel(3,r,d?d.pD0:'',S.DADO), cel(4,r,'',S.DADO), cel(5,r,d?d.p05:'',S.DADO), cel(6,r,'',S.DADO));
     // bloco da direita: continuação da sequência (a partir da carga 51)
-    c.push(cel(8,r,d2?d2.doca:'',S.DADO), cel(9,r,d2?d2.p33:'',S.DADO), cel(10,r,d2?d2.p05:'',S.DADO), cel(11,r,d2?d2.pD0:'',S.DADO));
-    for(let k=12;k<=14;k++) c.push(cel(k,r,'',S.DADO));
+    c.push(cel(8,r,d2?d2.doca:'',S.DADO), cel(9,r,d2?d2.p33:'',S.DADO), cel(10,r,'',S.DADO), cel(11,r,d2?d2.pD0:'',S.DADO), cel(12,r,'',S.DADO), cel(13,r,d2?d2.p05:'',S.DADO), cel(14,r,'',S.DADO));
     rows.push(row(r,c));
   }
   return rows;
   };
-  const W=[13.5,11.5,11.5,12,7.5,7.5,7.5,3,13.5,11.5,11.5,12,7.5,7.5,7.5];
+  const W=[13.5,11.5,7.5,12,7.5,11.5,7.5,3,13.5,11.5,7.5,12,7.5,11.5,7.5];
   const mkSheet=(pg)=>{ const rows=mkRows(pg); return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+
     '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:O'+ULT+'"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'+
     '<sheetFormatPr defaultRowHeight="15"/><cols>'+W.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')+'</cols>'+
@@ -8915,6 +8995,42 @@ window.kcRemoverPlacaManual = function(orm){
   delete S.manual[k]; persist(); window.kcRender(); kcAtualizarOutrasAbas();
   say('Placa manual da ORM '+orm+' removida.','ok');
 };
+/* Excluir coleta cancelada (ex.: cancelada pelo Roadshow, mas que veio nos arquivos). Pede confirmação SIM/NÃO.
+   Ao confirmar, a coleta sai da aba 3, da aba 6 (Saída), do Kit Coletas (.xlsx/impressão) e do status do fluxo. */
+function kcCaixaExcluir(r, nLinhas){
+  return new Promise(function(res){
+    var o = document.createElement('div');
+    o.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(3,6,12,.78);display:flex;align-items:center;justify-content:center;padding:20px';
+    o.innerHTML =
+      '<div style="background:var(--bg-1);border:1px solid var(--red-dim);border-radius:10px;width:100%;max-width:440px;padding:20px">'+
+      '<div style="font-weight:700;font-size:16px;margin-bottom:12px;color:var(--red)">DESEJA REALMENTE EXCLUIR COLETA?</div>'+
+      '<div style="background:var(--bg-2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px;line-height:1.6">'+
+        '<b>ORM '+esc(r.orm)+'</b> · '+esc(r.tipo||'Coleta')+(r.qtd!==''&&r.qtd!=null?' · Qtd '+esc(r.qtd):'')+'<br>'+esc(r.desc||'')+
+        (nLinhas>1 ? '<br><span style="color:var(--amber,#e0a030)">Esta ORM tem '+nLinhas+' linhas nas Coletas; todas serão excluídas.</span>' : '')+'</div>'+
+      '<div style="font-size:12.5px;color:var(--text-2);margin-bottom:16px">A coleta vai sumir dos arquivos (aba 3, aba 6 e Kit Coletas). Para trazê-la de volta será preciso carregar o arquivo de Coletas novamente.</div>'+
+      '<div style="display:flex;gap:8px;justify-content:flex-end">'+
+        '<button class="primary" id="kcxNao">NÃO</button><button class="danger" id="kcxSim">SIM</button></div></div>';
+    document.body.appendChild(o);
+    var fim = function(v){ o.remove(); res(v); };
+    o.querySelector('#kcxSim').onclick = function(){ fim(true); };
+    o.querySelector('#kcxNao').onclick = function(){ fim(false); };
+    o.addEventListener('keydown', function(ev){ if(ev.key==='Escape') fim(false); });   /* sem atalho de Enter para SIM, de propósito */
+    o.querySelector('#kcxNao').focus();
+  });
+}
+window.kcExcluirColeta = function(orm){
+  var k = normOrm(orm);
+  var r = calcular().filter(function(x){ return normOrm(x.orm)===k; })[0];
+  if(!r){ say('Coleta '+orm+' não encontrada.','err'); return; }
+  var n = S.coletas.filter(function(c){ return normOrm(c.orm)===k; }).length;
+  return kcCaixaExcluir(r, n).then(function(sim){
+    if(!sim) return;
+    S.coletas = S.coletas.filter(function(c){ return normOrm(c.orm)!==k; });
+    if(S.manual) delete S.manual[k];
+    persist(); window.kcRender(); kcAtualizarOutrasAbas();
+    say('Coleta ORM '+orm+' excluída.','ok');
+  });
+};
 /* Depois de carregar os arquivos: se sobrou coleta sem placa por não estar no Tipo de Residência, abre a caixa uma a uma. */
 var KC_PERGUNTANDO = false;
 window.kcPerguntarSemPlaca = async function(){
@@ -8959,7 +9075,7 @@ window.kcRender = function(){
   if(sem.length){
     sp.style.display = 'block';
     $('kcSem').querySelector('tbody').innerHTML = sem.map(function(r){
-      return '<tr><td>'+esc(r.orm)+'</td><td>'+esc(r.desc)+'</td><td>'+esc(r.placa||'—')+'</td><td>'+esc(r.motivo)+'</td><td><button class="small primary" onclick="kcDefinirPlaca(\''+esc(r.orm)+'\')">'+(r.placa ? 'Trocar placa' : 'Definir placa')+'</button></td></tr>';
+      return '<tr><td>'+esc(r.orm)+'</td><td>'+esc(r.desc)+'</td><td>'+esc(r.placa||'—')+'</td><td>'+esc(r.motivo)+'</td><td><button class="small primary" onclick="kcDefinirPlaca(\''+esc(r.orm)+'\')">'+(r.placa ? 'Trocar placa' : 'Definir placa')+'</button> <button class="small danger" onclick="kcExcluirColeta(\''+esc(r.orm)+'\')">Excluir</button></td></tr>';
     }).join('');
   } else sp.style.display = 'none';
   var mp = $('kcManPanel'), man = ROWS.filter(function(r){ return r.manual; });
@@ -10505,11 +10621,11 @@ window.pImprimirLista=function(btn){
    colunas 33 / 05 / D0 em branco para marcação à mão, e uma página A4 a cada 100 cargas. */
 window.protoPrintHTML=function(L, dataBR){
   var esc=function(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');};
-  var W=[13.5,11.5,11.5,12,7.5,7.5,7.5,3,13.5,11.5,11.5,12,7.5,7.5,7.5], NB=50, PG=NB*2, NP=Math.max(1,Math.ceil(L.length/PG));
+  var W=[13.5,11.5,7.5,12,7.5,11.5,7.5,3,13.5,11.5,7.5,12,7.5,11.5,7.5], NB=50, PG=NB*2, NP=Math.max(1,Math.ceil(L.length/PG));
   var px=W.map(function(w){return Math.round(w*7+5);}), TW=px.reduce(function(a,b){return a+b;},0), RH=25, TH=RH*(NB+2)+20;
   var k=Math.min(730/TW, 1040/TH);
   var td=function(t,c,span){ return '<td class="'+c+'"'+(span?' colspan="'+span+'"':'')+'>'+esc(t)+'</td>'; };
-  var HD=['DOCA CAJ-1','PRÉ- CAJ-33','PRÉ- CAJ-05','PRÉ- CAJ-D0','33','05','D0'];
+  var HD=['DOCA CAJ-1','PRÉ- CAJ-33','33','PRÉ- CAJ-D0','D0','PRÉ- CAJ-05','05'];
   var pages='';
   for(var pg=0;pg<NP;pg++){
     var t='<table><colgroup>'+px.map(function(w){return '<col style="width:'+w+'px">';}).join('')+'</colgroup><tbody>';
@@ -10517,8 +10633,8 @@ window.protoPrintHTML=function(L, dataBR){
     t+='<tr>'+HD.map(function(x){return td(x,'h');}).join('')+'<td class="sp"></td>'+HD.map(function(x){return td(x,'h');}).join('')+'</tr>';
     for(var i=0;i<NB;i++){
       var d=L[pg*PG+i], d2=L[pg*PG+NB+i];
-      t+='<tr>'+td(d?d.doca:'','d')+td(d?d.p33:'','d')+td(d?d.p05:'','d')+td(d?d.pD0:'','d')+td('','d')+td('','d')+td('','d')+'<td class="sp"></td>'
-         +td(d2?d2.doca:'','d')+td(d2?d2.p33:'','d')+td(d2?d2.p05:'','d')+td(d2?d2.pD0:'','d')+td('','d')+td('','d')+td('','d')+'</tr>';
+      t+='<tr>'+td(d?d.doca:'','d')+td(d?d.p33:'','d')+td('','d')+td(d?d.pD0:'','d')+td('','d')+td(d?d.p05:'','d')+td('','d')+'<td class="sp"></td>'
+         +td(d2?d2.doca:'','d')+td(d2?d2.p33:'','d')+td('','d')+td(d2?d2.pD0:'','d')+td('','d')+td(d2?d2.p05:'','d')+td('','d')+'</tr>';
     }
     pages+='<div class="pg"><div class="sh">'+t+'</tbody></table></div></div>';
   }
