@@ -5633,31 +5633,64 @@ function ilBaixarEtiquetas(){
   toast('Planilha de etiquetas gerada com '+itens.length+' linha(s), em ordem alfabética de cliente.'+(av.length?' Ficaram de fora: '+av.join(' e ')+'.':''), av.length?'err':'ok');
 }
 
-/* Relação de cargas com iscas: Carga · Placa · Doca · Onda · Situação (mesmas informações da tabela "Iscas e placas", sem a Região, com o nº da carga na 1ª coluna). Só linhas com placa. */
-function ilBaixarRelacaoCargas(){
+/* Relação de cargas com iscas: Carga · Placa · Doca · Onda · Situação (mesmas informações da tabela "Iscas e placas", sem a Região, com o nº da carga na 1ª coluna).
+   Só linhas com placa; sempre em ordem crescente de carga (sem carga ao final). Planilha formatada como tabela: cabeçalho, bordas, linhas alternadas, filtro e linha de títulos congelada. */
+async function ilBaixarRelacaoCargas(){
   const L = STATE.iscaLote; if(!L){ toast('Carregue o arquivo de iscas primeiro.','err'); return; }
+  if(typeof JSZip==='undefined'){ toast('Biblioteca de ZIP não carregou.','err'); return; }
   const uso = {}; L.rows.forEach(r=>{ if(r.placa){ const k=placaKey(r.placa); uso[k]=(uso[k]||0)+1; } });
   const nCarga = {}; try{ pCargasNumeradas().forEach(it=>{ if(it.pend) return; const k=placaKey(it.a.placa); if(k && nCarga[k]==null) nCarga[k]=it.n; }); }catch(e){ console.warn('Relação de cargas: não consegui numerar as cargas', e); }
-  const aoa = [['Carga','Placa','Doca','Onda','Situação']];
-  let semPlaca = 0;
+  const linhas = []; let semPlaca = 0;
   L.rows.forEach(r=>{
     if(!r.placa){ semPlaca++; return; }
     const inf = ilInfoPlaca(r.placa), k = placaKey(r.placa);
-    let st;
+    let st, ok = false;
     if(inf.doca==null) st = 'carga sem doca';
     else if(uso[k]>1) st = 'placa repetida';
-    else st = r.manual ? 'escolhida por você' : (r.sobra ? 'sobra → placa livre' : 'ok');
-    aoa.push([nCarga[k]==null?'':nCarga[k], r.placa, inf.doca!=null?inf.doca:'', inf.onda!=null?inf.onda+'ª':'', st]);
+    else{ ok = !r.manual && !r.sobra; st = r.manual ? 'escolhida por você' : (r.sobra ? 'sobra → placa livre' : 'ok'); }
+    linhas.push({carga:nCarga[k]==null?null:nCarga[k], placa:String(r.placa).toUpperCase(), doca:inf.doca!=null?inf.doca:null, onda:inf.onda!=null?inf.onda+'ª':'', st:st, ok:ok});
   });
-  if(aoa.length<2){ toast('Nenhuma isca com placa para gerar a relação de cargas.','err'); return; }
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = [{wch:8},{wch:11},{wch:7},{wch:7},{wch:22}];
-  ws['!freeze'] = {xSplit:0, ySplit:1};
-  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Relação de cargas');
-  const out = XLSX.write(wb,{bookType:'xlsx', type:'array'});
+  if(!linhas.length){ toast('Nenhuma isca com placa para gerar a relação de cargas.','err'); return; }
+  linhas.sort((a,b)=> ((a.carga==null)-(b.carga==null)) || ((a.carga||0)-(b.carga||0)) || a.placa.localeCompare(b.placa));
+  const esc = v => String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const cs = (ref,estilo,v) => '<c r="'+ref+'" s="'+estilo+'" t="inlineStr"><is><t>'+esc(v)+'</t></is></c>';
+  const cn = (ref,estilo,v) => v==null ? '<c r="'+ref+'" s="'+estilo+'"/>' : '<c r="'+ref+'" s="'+estilo+'"><v>'+v+'</v></c>';
+  const cab = ['Carga','Placa','Doca','Onda','Situação'];
+  let rows = '<row r="1" ht="24" customHeight="1">'+cab.map((t,c)=>cs(String.fromCharCode(65+c)+'1',1,t)).join('')+'</row>';
+  linhas.forEach((x,idx)=>{
+    const r = idx+2, z = idx%2 ? 3 : 2;
+    rows += '<row r="'+r+'" ht="18" customHeight="1">'+cn('A'+r,z,x.carga)+cs('B'+r,z,x.placa)+cn('C'+r,z,x.doca)+cs('D'+r,z,x.onda)+cs('E'+r,x.ok?4:5,x.st)+'</row>';
+  });
+  const ult = linhas.length+1, NS = 'http://schemas.openxmlformats.org/', X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const borda = '<border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom><diagonal/></border>';
+  const ctr = '<alignment horizontal="center" vertical="center"/>';
+  const styles = X+'<styleSheet xmlns="'+NS+'spreadsheetml/2006/main">'
+    +'<fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF375623"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF7F6000"/><name val="Calibri"/></font></fonts>'
+    +'<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F3864"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEEF3FA"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE2F0D9"/><bgColor indexed="64"/></patternFill></fill></fills>'
+    +'<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'+borda+'</borders>'
+    +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+    +'<cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+    +'<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'+ctr+'</xf>'
+    +'<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1">'+ctr+'</xf>'
+    +'<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1">'+ctr+'</xf>'
+    +'<xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'+ctr+'</xf>'
+    +'<xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">'+ctr+'</xf></cellXfs>'
+    +'<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  const sheet = X+'<worksheet xmlns="'+NS+'spreadsheetml/2006/main"><dimension ref="A1:E'+ult+'"/>'
+    +'<sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>'
+    +'<sheetFormatPr defaultRowHeight="18"/><cols><col min="1" max="1" width="10" customWidth="1"/><col min="2" max="2" width="14" customWidth="1"/><col min="3" max="3" width="10" customWidth="1"/><col min="4" max="4" width="10" customWidth="1"/><col min="5" max="5" width="24" customWidth="1"/></cols>'
+    +'<sheetData>'+rows+'</sheetData><autoFilter ref="A1:E'+ult+'"/><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>';
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml', X+'<Types xmlns="'+NS+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
+  zip.file('_rels/.rels', X+'<Relationships xmlns="'+NS+'package/2006/relationships"><Relationship Id="rId1" Type="'+NS+'officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+  zip.file('xl/workbook.xml', X+'<workbook xmlns="'+NS+'spreadsheetml/2006/main" xmlns:r="'+NS+'officeDocument/2006/relationships"><sheets><sheet name="Relação de cargas" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">\'Relação de cargas\'!$A$1:$E$'+ult+'</definedName></definedNames></workbook>');
+  zip.file('xl/_rels/workbook.xml.rels', X+'<Relationships xmlns="'+NS+'package/2006/relationships"><Relationship Id="rId1" Type="'+NS+'officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="'+NS+'officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+  zip.file('xl/styles.xml', styles);
+  zip.file('xl/worksheets/sheet1.xml', sheet);
+  const blob = await zip.generateAsync({type:'blob', mimeType:IL_XLSX_MIME, compression:'DEFLATE'});
   const base = String(L.nome).replace(/\.[^.]+$/,'');
-  bkBaixar(new Blob([out],{type:IL_XLSX_MIME}), base+' - RELACAO DE CARGAS COM ISCAS.xlsx');
-  toast('Relação de cargas com iscas gerada com '+(aoa.length-1)+' linha(s).'+(semPlaca?' Ficaram de fora '+semPlaca+' isca(s) sem placa.':''), semPlaca?'err':'ok');
+  bkBaixar(blob, base+' - RELACAO DE CARGAS COM ISCAS.xlsx');
+  toast('Relação de cargas com iscas gerada com '+linhas.length+' linha(s), em ordem crescente de carga.'+(semPlaca?' Ficaram de fora '+semPlaca+' isca(s) sem placa.':''), semPlaca?'err':'ok');
 }
 
 /* ---------- tela ---------- */
