@@ -983,6 +983,7 @@
       <div id="ilBotoes" style="display:none;gap:8px;flex-wrap:wrap;">
         <button class="primary" onclick="ilBaixarRastreio()">⬇ Excel para o rastreamento (com placas)</button>
         <button class="primary" onclick="ilBaixarEtiquetas()">⬇ Excel das etiquetas (doca · onda · cliente)</button>
+        <button class="primary" onclick="ilBaixarRelacaoCargas()">Relação de cargas com iscas</button>
         <button onclick="ilRedistribuir(false)">Redistribuir placas</button>
         <button onclick="ilRedistribuir(true)">Refazer tudo (descartar minhas escolhas)</button>
         <button class="danger" onclick="ilLimpar()">Remover arquivo</button>
@@ -5632,6 +5633,33 @@ function ilBaixarEtiquetas(){
   toast('Planilha de etiquetas gerada com '+itens.length+' linha(s), em ordem alfabética de cliente.'+(av.length?' Ficaram de fora: '+av.join(' e ')+'.':''), av.length?'err':'ok');
 }
 
+/* Relação de cargas com iscas: Carga · Placa · Doca · Onda · Situação (mesmas informações da tabela "Iscas e placas", sem a Região, com o nº da carga na 1ª coluna). Só linhas com placa. */
+function ilBaixarRelacaoCargas(){
+  const L = STATE.iscaLote; if(!L){ toast('Carregue o arquivo de iscas primeiro.','err'); return; }
+  const uso = {}; L.rows.forEach(r=>{ if(r.placa){ const k=placaKey(r.placa); uso[k]=(uso[k]||0)+1; } });
+  const nCarga = {}; try{ pCargasNumeradas().forEach(it=>{ if(it.pend) return; const k=placaKey(it.a.placa); if(k && nCarga[k]==null) nCarga[k]=it.n; }); }catch(e){ console.warn('Relação de cargas: não consegui numerar as cargas', e); }
+  const aoa = [['Carga','Placa','Doca','Onda','Situação']];
+  let semPlaca = 0;
+  L.rows.forEach(r=>{
+    if(!r.placa){ semPlaca++; return; }
+    const inf = ilInfoPlaca(r.placa), k = placaKey(r.placa);
+    let st;
+    if(inf.doca==null) st = 'carga sem doca';
+    else if(uso[k]>1) st = 'placa repetida';
+    else st = r.manual ? 'escolhida por você' : (r.sobra ? 'sobra → placa livre' : 'ok');
+    aoa.push([nCarga[k]==null?'':nCarga[k], r.placa, inf.doca!=null?inf.doca:'', inf.onda!=null?inf.onda+'ª':'', st]);
+  });
+  if(aoa.length<2){ toast('Nenhuma isca com placa para gerar a relação de cargas.','err'); return; }
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [{wch:8},{wch:11},{wch:7},{wch:7},{wch:22}];
+  ws['!freeze'] = {xSplit:0, ySplit:1};
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Relação de cargas');
+  const out = XLSX.write(wb,{bookType:'xlsx', type:'array'});
+  const base = String(L.nome).replace(/\.[^.]+$/,'');
+  bkBaixar(new Blob([out],{type:IL_XLSX_MIME}), base+' - RELACAO DE CARGAS COM ISCAS.xlsx');
+  toast('Relação de cargas com iscas gerada com '+(aoa.length-1)+' linha(s).'+(semPlaca?' Ficaram de fora '+semPlaca+' isca(s) sem placa.':''), semPlaca?'err':'ok');
+}
+
 /* ---------- tela ---------- */
 /* ---------- parâmetros de territórios: incluir regiões / áreas+territórios (salvos no navegador e no Firebase) ---------- */
 function ilFormParametros(){
@@ -8659,6 +8687,7 @@ function parseTipoD0(rows, acc){
     if(!/^D-?0$/i.test(tx(r[h.map.FILIAL]).replace(/\s+/g,''))) continue;
     var nf = tx(r[h.map.NF]).replace(/\.0+$/,''); if(!nf) continue;
     var ser = h.map.SERIE!=null ? tx(r[h.map.SERIE]).toUpperCase() : '';
+    if(ser.replace(/\.0+$/,'')==='1') continue;   /* Série = 1 é coleta, não é nota: desconsidera */
     var dk = h.map.DATA!=null ? tx(r[h.map.DATA]).replace(/\.0+$/,'') : '';
     var o = acc[p] = acc[p] || {}; var l = o[dk] = o[dk] || [];
     var chave = ser+'|'+nf; if(l.indexOf(chave)<0) l.push(chave);
