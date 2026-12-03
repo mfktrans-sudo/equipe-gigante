@@ -5191,7 +5191,46 @@ function limparIscas(){
      1) a planilha preenchida, para o rastreamento;
      2) uma planilha com Doca / Onda / Cliente, para imprimir as etiquetas.
    ========================================================= */
-const IL_MEM = {buf:null, nome:'', folha:''};   // arquivo original fica só em memória (não cabe no armazenamento do navegador)
+const IL_MEM = {buf:null, nome:'', folha:'', nuvem:null};   // arquivo original: em memória (não cabe no armazenamento do navegador) + cópia no Firebase (dia atual)
+/* Cópia do arquivo original no Firebase (junto com os dados do dia): qualquer usuário/computador consegue gerar a planilha do rastreamento,
+   mesmo sem ter sido quem subiu o arquivo e mesmo depois de recarregar a página. É apagada no "Novo dia". */
+function ilBufParaB64(buf){ const u=new Uint8Array(buf); let bin=''; for(let i=0;i<u.length;i+=0x8000) bin+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(bin); }
+function ilB64ParaBuf(b64){ const bin=atob(b64), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u.buffer; }
+function ilSalvarNuvem(){ try{ if(window.gdnDia) window.gdnDia.salvar('iscaArq'); }catch(e){} }
+if(window.gdnDia) window.gdnDia.registrar('iscaArq', {
+  get(){
+    if(IL_MEM.buf){ if(IL_MEM._ref!==IL_MEM.buf){ IL_MEM._b64 = ilBufParaB64(IL_MEM.buf); IL_MEM._ref = IL_MEM.buf; } return {nome:IL_MEM.nome, folha:IL_MEM.folha, b64:IL_MEM._b64}; }
+    return IL_MEM.nuvem || {nome:'', folha:'', b64:''};
+  },
+  tem(){ return !!IL_MEM.buf; },
+  set(p){ if(p && p.b64) IL_MEM.nuvem = {nome:p.nome, folha:p.folha, b64:p.b64}; }
+});
+/* garante o arquivo original: memória → cópia do Firebase */
+async function ilGarantirBuffer(L){
+  if(IL_MEM.buf) return true;
+  if(window.gdnDia && window.gdnDia.pronto){ try{ await window.gdnDia._aplicar('iscaArq'); }catch(e){ console.warn('Iscas: não consegui ler o arquivo no Firebase', e); } }
+  const n = IL_MEM.nuvem;
+  if(n && n.b64 && n.nome===L.nome && n.folha===L.folha){ IL_MEM.buf = ilB64ParaBuf(n.b64); IL_MEM.nome = n.nome; IL_MEM.folha = n.folha; return true; }
+  return false;
+}
+/* operação carregada antes desta correção (sem cópia no Firebase): reanexa o mesmo arquivo, sem reler nem mexer nas placas */
+function ilReanexar(L){
+  return new Promise(resolve=>{
+    const inp = document.createElement('input'); inp.type='file'; inp.accept='.xlsx,.xlsm'; inp.style.display='none';
+    inp.addEventListener('cancel', ()=>{ inp.remove(); resolve(false); });
+    inp.onchange = async ()=>{
+      const f = inp.files && inp.files[0]; inp.remove(); if(!f) return resolve(false);
+      try{
+        if(typeof JSZip==='undefined') throw new Error('Biblioteca de ZIP não carregou.');
+        const buf = await f.arrayBuffer(), zip = await JSZip.loadAsync(buf);
+        await ilCaminhoFolha(zip, L.folha);
+        if(f.name!==L.nome && !confirm('O arquivo escolhido ('+f.name+') tem nome diferente do carregado ('+L.nome+'). Usar mesmo assim?')) return resolve(false);
+        IL_MEM.buf = buf; IL_MEM.nome = L.nome; IL_MEM.folha = L.folha; ilSalvarNuvem(); resolve(true);
+      }catch(e){ toast('Este arquivo não serve: '+(e&&e.message||e),'err'); resolve(false); }
+    };
+    document.body.appendChild(inp); inp.click();
+  });
+}
 const IL_ZONAS = {'01':'Centro','02':'Zona Norte','03':'Zona Leste','04':'Zona Sul','05':'Zona Oeste','08':'Zona Leste (ext.)'};
 const IL_XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -5293,7 +5332,7 @@ function ilCarregarBuffer(nome, buf){
                  equip, nf:get(r,c.nf), key:ar.key, rot:ar.rot, placa:'', manual:false, placaOriginal:get(r,c.placa)});
     });
     if(!rows.length) continue;
-    IL_MEM.buf = buf; IL_MEM.nome = nome; IL_MEM.folha = sn;
+    IL_MEM.buf = buf; IL_MEM.nome = nome; IL_MEM.folha = sn; ilSalvarNuvem();
     STATE.iscaLote = {nome, folha:sn, colPlaca: ilColLetra(rg.s.c + c.placa + 1), rows, filtro};
     ilSugerirMapa();
     ilDistribuir();
@@ -5580,7 +5619,13 @@ async function ilCaminhoFolha(zip, nomeFolha){
 }
 async function ilBaixarRastreio(){
   const L = STATE.iscaLote; if(!L){ toast('Carregue o arquivo de iscas primeiro.','err'); return; }
-  if(!IL_MEM.buf){ toast('O arquivo original não está mais na memória (a página foi recarregada). Suba o arquivo de iscas novamente.','err'); return; }
+  if(!IL_MEM.buf){
+    if(IL_MEM.pedirAnexo){ IL_MEM.pedirAnexo = false; if(!(await ilReanexar(L))) return; }
+    else if(!(await ilGarantirBuffer(L))){
+      IL_MEM.pedirAnexo = true;
+      toast('O arquivo original ainda não está salvo no Firebase (foi carregado antes desta atualização). Clique de novo neste botão e escolha o mesmo arquivo de iscas — ele não é relido e as placas não mudam.','err'); return;
+    }
+  }
   if(typeof JSZip==='undefined'){ toast('Biblioteca de ZIP não carregou.','err'); return; }
   try{
     const zip = await JSZip.loadAsync(IL_MEM.buf);
@@ -5633,7 +5678,7 @@ function ilBaixarEtiquetas(){
   toast('Planilha de etiquetas gerada com '+itens.length+' linha(s), em ordem alfabética de cliente.'+(av.length?' Ficaram de fora: '+av.join(' e ')+'.':''), av.length?'err':'ok');
 }
 
-/* Relação de cargas com iscas: Carga · Placa · Doca · Onda · Situação (mesmas informações da tabela "Iscas e placas", sem a Região, com o nº da carga na 1ª coluna).
+/* Relação de cargas com iscas: Carga · Placa · Doca · Onda (mesmas informações da tabela "Iscas e placas", sem a Região e sem a Situação, com o nº da carga na 1ª coluna).
    Só linhas com placa; sempre em ordem crescente de carga (sem carga ao final). Planilha formatada como tabela: cabeçalho, bordas, linhas alternadas, filtro e linha de títulos congelada. */
 async function ilBaixarRelacaoCargas(){
   const L = STATE.iscaLote; if(!L){ toast('Carregue o arquivo de iscas primeiro.','err'); return; }
@@ -5655,11 +5700,11 @@ async function ilBaixarRelacaoCargas(){
   const esc = v => String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   const cs = (ref,estilo,v) => '<c r="'+ref+'" s="'+estilo+'" t="inlineStr"><is><t>'+esc(v)+'</t></is></c>';
   const cn = (ref,estilo,v) => v==null ? '<c r="'+ref+'" s="'+estilo+'"/>' : '<c r="'+ref+'" s="'+estilo+'"><v>'+v+'</v></c>';
-  const cab = ['Carga','Placa','Doca','Onda','Situação'];
+  const cab = ['Carga','Placa','Doca','Onda'];
   let rows = '<row r="1" ht="24" customHeight="1">'+cab.map((t,c)=>cs(String.fromCharCode(65+c)+'1',1,t)).join('')+'</row>';
   linhas.forEach((x,idx)=>{
     const r = idx+2, z = idx%2 ? 3 : 2;
-    rows += '<row r="'+r+'" ht="18" customHeight="1">'+cn('A'+r,z,x.carga)+cs('B'+r,z,x.placa)+cn('C'+r,z,x.doca)+cs('D'+r,z,x.onda)+cs('E'+r,x.ok?4:5,x.st)+'</row>';
+    rows += '<row r="'+r+'" ht="18" customHeight="1">'+cn('A'+r,z,x.carga)+cs('B'+r,z,x.placa)+cn('C'+r,z,x.doca)+cs('D'+r,z,x.onda)+'</row>';
   });
   const ult = linhas.length+1, NS = 'http://schemas.openxmlformats.org/', X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
   const borda = '<border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom><diagonal/></border>';
@@ -5676,14 +5721,14 @@ async function ilBaixarRelacaoCargas(){
     +'<xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'+ctr+'</xf>'
     +'<xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">'+ctr+'</xf></cellXfs>'
     +'<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
-  const sheet = X+'<worksheet xmlns="'+NS+'spreadsheetml/2006/main"><dimension ref="A1:E'+ult+'"/>'
+  const sheet = X+'<worksheet xmlns="'+NS+'spreadsheetml/2006/main"><dimension ref="A1:D'+ult+'"/>'
     +'<sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>'
-    +'<sheetFormatPr defaultRowHeight="18"/><cols><col min="1" max="1" width="10" customWidth="1"/><col min="2" max="2" width="14" customWidth="1"/><col min="3" max="3" width="10" customWidth="1"/><col min="4" max="4" width="10" customWidth="1"/><col min="5" max="5" width="24" customWidth="1"/></cols>'
-    +'<sheetData>'+rows+'</sheetData><autoFilter ref="A1:E'+ult+'"/><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>';
+    +'<sheetFormatPr defaultRowHeight="18"/><cols><col min="1" max="1" width="10" customWidth="1"/><col min="2" max="2" width="14" customWidth="1"/><col min="3" max="3" width="10" customWidth="1"/><col min="4" max="4" width="10" customWidth="1"/></cols>'
+    +'<sheetData>'+rows+'</sheetData><autoFilter ref="A1:D'+ult+'"/><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>';
   const zip = new JSZip();
   zip.file('[Content_Types].xml', X+'<Types xmlns="'+NS+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
   zip.file('_rels/.rels', X+'<Relationships xmlns="'+NS+'package/2006/relationships"><Relationship Id="rId1" Type="'+NS+'officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
-  zip.file('xl/workbook.xml', X+'<workbook xmlns="'+NS+'spreadsheetml/2006/main" xmlns:r="'+NS+'officeDocument/2006/relationships"><sheets><sheet name="Relação de cargas" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">\'Relação de cargas\'!$A$1:$E$'+ult+'</definedName></definedNames></workbook>');
+  zip.file('xl/workbook.xml', X+'<workbook xmlns="'+NS+'spreadsheetml/2006/main" xmlns:r="'+NS+'officeDocument/2006/relationships"><sheets><sheet name="Relação de cargas" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">\'Relação de cargas\'!$A$1:$D$'+ult+'</definedName></definedNames></workbook>');
   zip.file('xl/_rels/workbook.xml.rels', X+'<Relationships xmlns="'+NS+'package/2006/relationships"><Relationship Id="rId1" Type="'+NS+'officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="'+NS+'officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
   zip.file('xl/styles.xml', styles);
   zip.file('xl/worksheets/sheet1.xml', sheet);
@@ -7421,7 +7466,7 @@ function pararSyncEquipe(){ if(eqUnsub){ eqUnsub(); eqUnsub = null; } eqPronto =
 
 /* ---------- Dia (operação em andamento) no Firestore: documentos gdn_docas/diaAtual e gdn_docas/dia_<op>_<parte>_<n|m> ---------- */
 const diaRef = doc(db, 'gdn_docas', 'diaAtual');
-const DIA_NOMES = ['estado','coleta','saida','painel'];
+const DIA_NOMES = ['estado','coleta','saida','painel','iscaArq'];
 const dId = (op, nome, i) => 'dia_' + op + '_' + nome + '_' + i;
 let diaUnsub = null, diaTimer = null, diaDados = null, diaOcupado = false;
 /* "ciclo" = a data de Brasília (UTC-3) deslocada pela hora de encerramento: antes da hora ainda vale o ciclo do dia anterior */
