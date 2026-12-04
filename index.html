@@ -2758,7 +2758,7 @@ function uploadLoaderMostrar(n){
   uploadLoaderProgresso(0, 'Lendo os arquivos…');
 }
 let _ULP = {ini:0, pct:0};
-const _ulTick = ()=> new Promise(r=>{ try{ requestAnimationFrame(()=>setTimeout(r,0)); }catch(e){ setTimeout(r,0); } });
+const _ulTick = ()=> new Promise(r=>{ setTimeout(r,200); try{ requestAnimationFrame(()=>setTimeout(r,0)); }catch(e){ setTimeout(r,0); } });   /* o limite de 200 ms evita o envio parar com a janela em segundo plano */
 /* porcentagem 0–100 (nunca volta para trás) + etapa + tempo restante estimado */
 function uploadLoaderProgresso(pct, etapa){
   if(pct < _ULP.pct) pct = _ULP.pct;
@@ -2895,6 +2895,12 @@ function classificarPlanilhaExtra(nome, buf){
   try{ if(typeof ilCarregarTerritorios==='function' && ilCarregarTerritorios(nome, buf)) return {tipo:'territorios', pronto:true}; }catch(e){}
   return null;
 }
+
+/* o validador e a identificação analisavam a mesma planilha duas vezes: guarda o resultado de cada arquivo lido */
+function _ulUmaVez(fn, iBuf){ const m = new WeakMap(); return function(){ const b = arguments[iBuf]; if(!b || typeof b!=='object' || typeof XLSX==='undefined') return fn.apply(this, arguments); if(!m.has(b)) m.set(b, fn.apply(this, arguments)); return m.get(b); }; }
+ehLinhaProduto = _ulUmaVez(ehLinhaProduto, 0);
+classificarPlanilhaExtra = _ulUmaVez(classificarPlanilhaExtra, 1);
+parseTSPlanilha = _ulUmaVez(parseTSPlanilha, 0);
 
 async function despacharExtras(extras){
   if(!extras || !extras.length) return;
@@ -10905,7 +10911,7 @@ window.rfRender=function(){
   var L=modelo();
   try{ rfpAtualiza(L); }catch(e){}
   if(!L.length){ box.innerHTML='<div class="empty">Sem cargas. Faça a consolidação/alocação (aba Upload e aba 1 · Lista de Carga) para gerar os romaneios.</div>'; var pv0=document.getElementById('rfPrev'); if(pv0) pv0.innerHTML=''; return; }
-  var sel=L.filter(function(m){return m.k===SEL;})[0]||L[0];
+  var sel=L.filter(function(m){return m.k===SEL;})[0]||{k:null,n:'',placa:'',pre:'',doca:'',mot:'',rg:'',transpNome:'',cod:'',rom:'',vol:'',nfs:'',valor:''};   /* sem carga informada no painel: folha em branco */
   var inp=function(m,c,w,ph){ return '<input value="'+esc(m[c])+'" style="width:'+w+'px" '+(ph?'placeholder="'+ph+'" ':'')+'onclick="event.stopPropagation()" onchange="rfSet(\''+m.k+'\',\''+c+'\',this.value)">'; };
   var h='<div class="table-wrap" style="max-height:340px;overflow-y:auto;margin-bottom:14px;"><table><thead><tr><th>Imprimir</th><th>Carga</th><th>Placa</th><th>Doca - onda</th><th>PRÉ</th><th>Transportadora</th><th>Motorista</th><th>RG</th><th>Cód. transp.</th><th>Romaneio N.</th><th>Volumes (digitar)</th><th>Vol. na folha</th><th>NFs</th><th>Valor NFs (R$)</th></tr></thead><tbody>'
    + L.map(function(m){ return '<tr onclick="rfSel(\''+m.k+'\')" style="cursor:pointer;'+(m.k===sel.k?'background:var(--bg-3);':'')+'"><td onclick="event.stopPropagation()"><input type="checkbox" '+(OFF[m.k]?'':'checked')+' onchange="rfTog(\''+m.k+'\',this.checked)"></td><td>'+esc(m.n)+'</td><td><b>'+esc(m.placa)+'</b></td><td>'+esc(m.doca)+'</td><td>'+esc(m.pre)+'</td><td>'+esc(m.transpNome)+'</td><td>'+esc(m.mot)+'</td><td>'+esc(m.rg)+'</td><td>'+inp(m,'cod',80,'T000000')+'</td><td>'+inp(m,'rom',90)+'</td><td>'+inp(m,'volBase',60)+'</td><td>'+esc(fmtVol(num(m.vol)))+(m.isca?' <span class="badge alert" title="Placa com isca: +1 volume">isca</span>':'')+'</td><td>'+inp(m,'nfs',50)+'</td><td>'+inp(m,'valor',100,'0,00')+'</td></tr>'; }).join('')
