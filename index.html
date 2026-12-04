@@ -10878,6 +10878,11 @@ function modelo(){
       vol:volFin, volBase:vb, isca:isca, nfs:o.nfs!=null&&o.nfs!==''?o.nfs:(nNF||''), valor:o.valor||'' };
   });
 }
+/* rodapé da folha: CARGA | PRÉ | DOCA, centralizado */
+function boxHtml(m){
+  var pre=String(m.pre==null?'':m.pre), sz=pre.length>30?'9pt':(pre.length>22?'11pt':'');
+  return '<div class="rf-box"><div class="rf-c">CARGA: <b>'+esc(m.n)+'</b></div><div class="rf-c">PRÉ: <b'+(sz?' style="font-size:'+sz+'"':'')+'>'+esc(pre)+'</b></div><div class="rf-c">DOCA: <b>'+esc(m.doca)+'</b></div></div>';
+}
 /* ---------- folha (texto idêntico ao ROMANEIO_FACK; os campos amarelos são os {tokens}) ---------- */
 function folhaHtml(m){
   var d=new Date(), p2=function(n){return String(n).padStart(2,'0');};
@@ -10885,12 +10890,13 @@ function folhaHtml(m){
   var V={hora:hora,data:data,user:userGet(),rom:m.rom,vol:fmtVol(num(m.vol)),nfs:String(m.nfs),valor:(fmtVal(m.valor)||'\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001'),
     transp:(m.cod?m.cod+'-':'')+m.transpNome,placa:m.placa,mot:m.mot,rg:m.rg};
   var txt=LIN.map(function(l){ return l.replace(/\{(\w+)\}/g,function(_,t){ return V[t]!=null?V[t]:''; }); }).join('\n');
-  return '<div class="rf-pg"><pre class="rf-pre">'+esc(txt).replace(/\u0001+/g,function(z){ return '<span class="rf-tarja">'+'&nbsp;'.repeat(z.length)+'</span>'; })+'</pre><table class="rf-box"><tr><td>CARGA</td><td>'+esc(m.n)+'</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>PRÉ</td><td>'+esc(m.pre)+'</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>DOCA</td><td>'+esc(m.doca)+'</td></tr></table></div>';
+  return '<div class="rf-pg"><pre class="rf-pre">'+esc(txt).replace(/\u0001+/g,function(z){ return '<span class="rf-tarja">'+'&nbsp;'.repeat(z.length)+'</span>'; })+'</pre>'+boxHtml(m)+'</div>';
 }
 var CSS='.rf-pg{width:210mm;height:296mm;position:relative;box-sizing:border-box;padding:10mm 7.5mm 7.5mm 7.5mm;background:#fff;color:#000;overflow:hidden;page-break-after:always}'
  +'.rf-pre{margin:0;font:bold 6.5pt/11.3pt "Courier New",Courier,monospace;white-space:pre-wrap;color:#000}'
- +'.rf-box{position:absolute;left:16.7mm;top:226mm;width:69mm;border-collapse:collapse;font:14pt Calibri,Carlito,Arial,sans-serif;color:#000}'
- +'.rf-box td{border:1px solid #000;height:8mm;text-align:center;padding:0 1.2mm}.rf-box td:first-child{width:44%}'
+ +'.rf-box{position:absolute;left:7.5mm;top:265mm;width:195mm;height:10mm;box-sizing:border-box;display:flex;align-items:center;border:1px solid #666;border-radius:3mm;font:13pt Calibri,Carlito,Arial,sans-serif;color:#222;white-space:nowrap}'
+ +'.rf-box .rf-c{flex:1 1 0;min-width:0;text-align:center;position:relative;overflow:hidden}.rf-box .rf-c b{color:#000}'
+ +'.rf-box .rf-c+.rf-c:before{content:"";position:absolute;left:0;top:12%;height:76%;border-left:1px solid #666}'
  +'.rf-tarja{background:#000;color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}';
 /* ---------- tela ---------- */
 window.rfRender=function(){
@@ -10934,7 +10940,7 @@ window.rfImprimirOriginal=function(){
   if(!m){ toast('Informe o número da carga.','err'); return; }
   var c=parseInt((document.getElementById('rfpCopO')||{}).value,10); if(isNaN(c)||c<1) c=1; if(c>20) c=20;
   var w=window.open('','_blank'); if(!w){ toast('O navegador bloqueou a janela de impressão. Libere pop-ups para este site.','err'); return; }
-  var one='<div class="rf-pg"><table class="rf-box"><tr><td>CARGA</td><td>'+esc(m.n)+'</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>PRÉ</td><td>'+esc(m.pre)+'</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>DOCA</td><td>'+esc(m.doca)+'</td></tr></table></div>';
+  var one='<div class="rf-pg">'+boxHtml(m)+'</div>';
   var pg=''; for(var i=0;i<c;i++) pg+=one;
   w.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>ORIGINAL - quadro</title><style>@page{size:A4 portrait;margin:0}html,body{margin:0;padding:0;background:#fff}'+CSS+'</style></head><body>'+pg+'</body></html>');
   w.document.close(); w.focus(); setTimeout(function(){ try{ w.print(); }catch(e){} },400);
