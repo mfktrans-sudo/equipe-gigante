@@ -1330,6 +1330,22 @@
         <button class="primary" onclick="rfImprimir()">Imprimir marcadas</button>
       </div>
     </div>
+    <div id="rfLado" style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-bottom:14px;">
+      <div id="rfPrev" style="flex:1 1 830px;min-width:0;"></div>
+      <div id="rfPainel" style="display:flex;flex-direction:column;gap:12px;width:250px;flex:0 0 250px;position:sticky;top:10px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg-3);">
+        <style>#rfPainel label,#rfPainel .rfp-b{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:700;text-align:center;letter-spacing:.04em}#rfPainel input{width:100%;box-sizing:border-box;text-align:center;font-size:16px;font-weight:700;padding:6px}#rfPainel .rfp-l{display:flex;flex-direction:row;gap:10px;align-items:flex-end}#rfPainel .rfp-l label.rfp-c{flex:0 0 70px}#rfPainel .rfp-l .rfp-b{flex:1}#rfPainel .rfp-fack{background:#ffeb3b;color:#000;font-weight:800;font-size:18px;padding:8px 10px;border:1px solid #b8a600;border-radius:6px;cursor:pointer}</style>
+        <label>CARGA<input id="rfpCarga" type="number" min="1" oninput="rfpCargaLive(this.value)" onchange="rfpCarga(this.value)"></label>
+        <label>ROMANEIO<input id="rfpRom" oninput="rfpSet('rom',this.value)"></label>
+        <label>QUAT. VOLUMES<input id="rfpVol" type="number" min="0" oninput="rfpSet('volBase',this.value)"></label>
+        <label>TOTAL DE NFs<input id="rfpNfs" type="number" min="0" oninput="rfpSet('nfs',this.value)"></label>
+        <label>VALOR (R$)<input id="rfpVal" placeholder="0,00" oninput="rfpSet('valor',this.value)"></label>
+        <div class="rfp-l"><div class="rfp-b">IMPRIMIR<button class="rfp-fack" onclick="rfImprimirFack()">FACK</button></div>
+          <label class="rfp-c">CÓPIAS<input id="rfpCop" type="number" min="1" max="20" value="1"></label></div>
+        <div class="rfp-l"><div class="rfp-b">IMPRIMIR<button class="rfp-fack" onclick="rfImprimirOriginal()" title="Imprime só o quadro CARGA / PRÉ / DOCA, na mesma posição da folha, para sair no rodapé do romaneio original">ORIGINAL</button></div>
+          <label class="rfp-c">CÓPIAS<input id="rfpCopO" type="number" min="1" max="20" value="1"></label></div>
+        <div id="rfpInfo" style="font-size:12px;"></div>
+      </div>
+    </div>
     <div id="rfBox"></div>
   </div>
 </div>
@@ -10840,6 +10856,8 @@ function userGet(){ try{ return localStorage.getItem(KUS)||'ROBCS'; }catch(e){ r
 window.rfUserSalvar=function(){ var v=(document.getElementById('rfUser').value||'').trim().toUpperCase()||'ROBCS'; try{ localStorage.setItem(KUS,v); }catch(e){} rfRender(); };
 
 /* ---------- modelo: uma linha por carga da 1 · Lista de Carga ---------- */
+/* placa com isca (digitada na aba 4 ou vinda do arquivo de iscas): o volume digitado ganha +1 */
+function temIsca(placa){ try{ var k=placaKey(placa); if(!k) return false; return iscaTodas().some(function(x){ return placaKey(x.placa)===k; }); }catch(e){ return false; } }
 function modelo(){
   var itens=[]; try{ itens=pCargasNumeradas(); }catch(e){}
   var fl=(STATE.folhas&&STATE.folhas.rows)||[], fm={}; fl.forEach(function(r){ fm[nk(r.placa)]=r; });
@@ -10853,37 +10871,83 @@ function modelo(){
     var nNF=rel[placaKey(a.placa)] ? Object.keys(rel[placaKey(a.placa)]).length : t.nf;
     var doca=''; try{ var d=pDoca(a); if(d!=null&&d!==''&&!it.pend) doca=d+(a.onda?' - '+a.onda:''); }catch(e){}
     var transp=(p.transp||a.transportadora||'');
+    var isca=temIsca(a.placa), vb=(o.volBase!=null&&o.volBase!=='')?String(o.volBase):'', volFin;
+    if(vb!=='') volFin=num(vb)+(isca?1:0); else if(o.vol!=null&&o.vol!=='') volFin=o.vol; else volFin=t.vol||'';
     return { k:k, n:it.n, placa:plc(a.placa), pre:pres.join('/'), doca:doca, mot:(p.mot||''), rg:(p.rg||''), transpNome:transp,
       cod:o.cod||'', rom:o.rom!=null&&o.rom!==''?o.rom:(isNaN(ini)?'':String(ini+i)),
-      vol:o.vol!=null&&o.vol!==''?o.vol:(t.vol||''), nfs:o.nfs!=null&&o.nfs!==''?o.nfs:(nNF||''), valor:o.valor||'' };
+      vol:volFin, volBase:vb, isca:isca, nfs:o.nfs!=null&&o.nfs!==''?o.nfs:(nNF||''), valor:o.valor||'' };
   });
 }
 /* ---------- folha (texto idêntico ao ROMANEIO_FACK; os campos amarelos são os {tokens}) ---------- */
 function folhaHtml(m){
   var d=new Date(), p2=function(n){return String(n).padStart(2,'0');};
   var hora=p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds()), data=p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+String(d.getFullYear()).slice(2);
-  var V={hora:hora,data:data,user:userGet(),rom:m.rom,vol:fmtVol(num(m.vol)),nfs:String(m.nfs),valor:fmtVal(m.valor),
+  var V={hora:hora,data:data,user:userGet(),rom:m.rom,vol:fmtVol(num(m.vol)),nfs:String(m.nfs),valor:(fmtVal(m.valor)||'\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001'),
     transp:(m.cod?m.cod+'-':'')+m.transpNome,placa:m.placa,mot:m.mot,rg:m.rg};
   var txt=LIN.map(function(l){ return l.replace(/\{(\w+)\}/g,function(_,t){ return V[t]!=null?V[t]:''; }); }).join('\n');
-  return '<div class="rf-pg"><pre class="rf-pre">'+esc(txt)+'</pre><table class="rf-box"><tr><td>CARGA</td><td>'+esc(m.n)+'</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>PRÉ</td><td>'+esc(m.pre)+'</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>DOCA</td><td>'+esc(m.doca)+'</td></tr></table></div>';
+  return '<div class="rf-pg"><pre class="rf-pre">'+esc(txt).replace(/\u0001+/g,function(z){ return '<span class="rf-tarja">'+'&nbsp;'.repeat(z.length)+'</span>'; })+'</pre><table class="rf-box"><tr><td>CARGA</td><td>'+esc(m.n)+'</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>PRÉ</td><td>'+esc(m.pre)+'</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>DOCA</td><td>'+esc(m.doca)+'</td></tr></table></div>';
 }
 var CSS='.rf-pg{width:210mm;height:296mm;position:relative;box-sizing:border-box;padding:10mm 7.5mm 7.5mm 7.5mm;background:#fff;color:#000;overflow:hidden;page-break-after:always}'
  +'.rf-pre{margin:0;font:bold 6.5pt/11.3pt "Courier New",Courier,monospace;white-space:pre-wrap;color:#000}'
  +'.rf-box{position:absolute;left:16.7mm;top:226mm;width:69mm;border-collapse:collapse;font:14pt Calibri,Carlito,Arial,sans-serif;color:#000}'
- +'.rf-box td{border:1px solid #000;height:8mm;text-align:center;padding:0 1.2mm}.rf-box td:first-child{width:44%}';
+ +'.rf-box td{border:1px solid #000;height:8mm;text-align:center;padding:0 1.2mm}.rf-box td:first-child{width:44%}'
+ +'.rf-tarja{background:#000;color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}';
 /* ---------- tela ---------- */
 window.rfRender=function(){
   var box=document.getElementById('rfBox'); if(!box) return;
   var us=document.getElementById('rfUser'); if(us && document.activeElement!==us) us.value=userGet();
   var L=modelo();
-  if(!L.length){ box.innerHTML='<div class="empty">Sem cargas. Faça a consolidação/alocação (aba Upload e aba 1 · Lista de Carga) para gerar os romaneios.</div>'; return; }
+  try{ rfpAtualiza(L); }catch(e){}
+  if(!L.length){ box.innerHTML='<div class="empty">Sem cargas. Faça a consolidação/alocação (aba Upload e aba 1 · Lista de Carga) para gerar os romaneios.</div>'; var pv0=document.getElementById('rfPrev'); if(pv0) pv0.innerHTML=''; return; }
   var sel=L.filter(function(m){return m.k===SEL;})[0]||L[0];
   var inp=function(m,c,w,ph){ return '<input value="'+esc(m[c])+'" style="width:'+w+'px" '+(ph?'placeholder="'+ph+'" ':'')+'onclick="event.stopPropagation()" onchange="rfSet(\''+m.k+'\',\''+c+'\',this.value)">'; };
-  var h='<div class="table-wrap" style="max-height:340px;overflow-y:auto;margin-bottom:14px;"><table><thead><tr><th>Imprimir</th><th>Carga</th><th>Placa</th><th>Doca - onda</th><th>PRÉ</th><th>Transportadora</th><th>Motorista</th><th>RG</th><th>Cód. transp.</th><th>Romaneio N.</th><th>Volumes</th><th>NFs</th><th>Valor NFs (R$)</th></tr></thead><tbody>'
-   + L.map(function(m){ return '<tr onclick="rfSel(\''+m.k+'\')" style="cursor:pointer;'+(m.k===sel.k?'background:var(--bg-3);':'')+'"><td onclick="event.stopPropagation()"><input type="checkbox" '+(OFF[m.k]?'':'checked')+' onchange="rfTog(\''+m.k+'\',this.checked)"></td><td>'+esc(m.n)+'</td><td><b>'+esc(m.placa)+'</b></td><td>'+esc(m.doca)+'</td><td>'+esc(m.pre)+'</td><td>'+esc(m.transpNome)+'</td><td>'+esc(m.mot)+'</td><td>'+esc(m.rg)+'</td><td>'+inp(m,'cod',80,'T000000')+'</td><td>'+inp(m,'rom',90)+'</td><td>'+inp(m,'vol',60)+'</td><td>'+inp(m,'nfs',50)+'</td><td>'+inp(m,'valor',100,'0,00')+'</td></tr>'; }).join('')
-   + '</tbody></table></div><div class="desc" style="margin-bottom:6px;">Pré-visualização da carga selecionada (clique numa linha para trocar):</div>'
+  var h='<div class="table-wrap" style="max-height:340px;overflow-y:auto;margin-bottom:14px;"><table><thead><tr><th>Imprimir</th><th>Carga</th><th>Placa</th><th>Doca - onda</th><th>PRÉ</th><th>Transportadora</th><th>Motorista</th><th>RG</th><th>Cód. transp.</th><th>Romaneio N.</th><th>Volumes (digitar)</th><th>Vol. na folha</th><th>NFs</th><th>Valor NFs (R$)</th></tr></thead><tbody>'
+   + L.map(function(m){ return '<tr onclick="rfSel(\''+m.k+'\')" style="cursor:pointer;'+(m.k===sel.k?'background:var(--bg-3);':'')+'"><td onclick="event.stopPropagation()"><input type="checkbox" '+(OFF[m.k]?'':'checked')+' onchange="rfTog(\''+m.k+'\',this.checked)"></td><td>'+esc(m.n)+'</td><td><b>'+esc(m.placa)+'</b></td><td>'+esc(m.doca)+'</td><td>'+esc(m.pre)+'</td><td>'+esc(m.transpNome)+'</td><td>'+esc(m.mot)+'</td><td>'+esc(m.rg)+'</td><td>'+inp(m,'cod',80,'T000000')+'</td><td>'+inp(m,'rom',90)+'</td><td>'+inp(m,'volBase',60)+'</td><td>'+esc(fmtVol(num(m.vol)))+(m.isca?' <span class="badge alert" title="Placa com isca: +1 volume">isca</span>':'')+'</td><td>'+inp(m,'nfs',50)+'</td><td>'+inp(m,'valor',100,'0,00')+'</td></tr>'; }).join('')
+   + '</tbody></table></div>';
+  var hp='<div class="desc" style="margin-bottom:6px;">Pré-visualização da carga selecionada (clique numa linha da tabela abaixo ou digite o nº da carga no painel):</div>'
    + '<div style="overflow:auto;background:#3a4560;border:1px solid var(--line);border-radius:8px;padding:14px;"><style>'+CSS+'.rf-pg{margin:0 auto;box-shadow:0 4px 24px rgba(0,0,0,.4)}</style>'+folhaHtml(sel)+'</div>';
-  box.innerHTML=h;
+  box.innerHTML=h; var pv=document.getElementById('rfPrev'); if(pv) pv.innerHTML=hp;
+};
+function rfpAtualiza(L){
+  var m=L.filter(function(x){return x.k===SEL;})[0]||null;
+  var set=function(id,v){ var e=document.getElementById(id); if(e && document.activeElement!==e) e.value=v; };
+  set('rfpCarga', m?m.n:''); set('rfpRom', m?m.rom:''); set('rfpVol', m?m.volBase:''); set('rfpNfs', m?m.nfs:''); set('rfpVal', m?m.valor:'');
+  var inf=document.getElementById('rfpInfo'); if(!inf) return;
+  inf.innerHTML = m ? '<b>'+esc(m.placa)+'</b> · '+esc(m.transpNome)+' · '+esc(m.mot)+' · RG '+esc(m.rg)+' · PRÉ '+esc(m.pre)+' · Doca '+esc(m.doca)
+     +' — Volumes na folha: <b>'+esc(fmtVol(num(m.vol)))+'</b>'+(m.isca?(m.volBase!==''?' (digitado '+esc(m.volBase)+' + 1 da isca)':' · placa com isca'):'')
+     +(String(m.valor)===''?' · <b>valor em branco: sai faixa preta</b>':'')
+     : 'Digite o número da carga para preencher.';
+}
+window.rfpCarga=function(v){
+  var n=parseInt(v,10); if(isNaN(n)){ SEL=null; rfRender(); return; }
+  var m=modelo().filter(function(x){return x.n===n;})[0];
+  if(!m){ toast('Carga '+n+' não encontrada na Lista de Carga.','err'); return; }
+  SEL=m.k; rfRender();
+};
+window.rfpCargaLive=function(v){
+  var n=parseInt(v,10); if(isNaN(n)) return;
+  var m=modelo().filter(function(x){return x.n===n;})[0]; if(!m) return;      /* sem aviso enquanto digita */
+  SEL=m.k; rfRender();
+};
+window.rfImprimirOriginal=function(){
+  var m=modelo().filter(function(x){return x.k===SEL;})[0];
+  if(!m){ toast('Informe o número da carga.','err'); return; }
+  var c=parseInt((document.getElementById('rfpCopO')||{}).value,10); if(isNaN(c)||c<1) c=1; if(c>20) c=20;
+  var w=window.open('','_blank'); if(!w){ toast('O navegador bloqueou a janela de impressão. Libere pop-ups para este site.','err'); return; }
+  var one='<div class="rf-pg"><table class="rf-box"><tr><td>CARGA</td><td>'+esc(m.n)+'</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>PRÉ</td><td>'+esc(m.pre)+'</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>DOCA</td><td>'+esc(m.doca)+'</td></tr></table></div>';
+  var pg=''; for(var i=0;i<c;i++) pg+=one;
+  w.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>ORIGINAL - quadro</title><style>@page{size:A4 portrait;margin:0}html,body{margin:0;padding:0;background:#fff}'+CSS+'</style></head><body>'+pg+'</body></html>');
+  w.document.close(); w.focus(); setTimeout(function(){ try{ w.print(); }catch(e){} },400);
+};
+window.rfpSet=function(c,v){ if(!SEL){ toast('Informe o número da carga primeiro.','err'); rfRender(); return; } rfSet(SEL,c,v); };
+window.rfImprimirFack=function(){
+  var m=modelo().filter(function(x){return x.k===SEL;})[0];
+  if(!m){ toast('Informe o número da carga.','err'); return; }
+  var c=parseInt((document.getElementById('rfpCop')||{}).value,10); if(isNaN(c)||c<1) c=1; if(c>20) c=20;
+  var w=window.open('','_blank'); if(!w){ toast('O navegador bloqueou a janela de impressão. Libere pop-ups para este site.','err'); return; }
+  var pg=''; for(var i=0;i<c;i++) pg+=folhaHtml(m);
+  w.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>ROMANEIO FACK</title><style>@page{size:A4 portrait;margin:0}html,body{margin:0;padding:0;background:#fff}'+CSS+'</style></head><body>'+pg+'</body></html>');
+  w.document.close(); w.focus(); setTimeout(function(){ try{ w.print(); }catch(e){} },400);
 };
 window.rfSel=function(k){ SEL=k; rfRender(); };
 window.rfTog=function(k,on){ if(on) delete OFF[k]; else OFF[k]=true; };
