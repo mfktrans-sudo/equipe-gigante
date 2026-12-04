@@ -600,6 +600,7 @@
   <button class="tab-btn" data-tab="ondasfora" onclick="switchTab('ondasfora')">8 · Ondas Fora da doca</button>
   <button class="tab-btn" data-tab="produtividade" onclick="switchTab('produtividade')">9 · Produtividade</button>
   <button class="tab-btn" data-tab="paineldiario" onclick="switchTab('paineldiario')">10 · PAINEL DIARIO</button>
+  <button class="tab-btn" data-tab="romaneiofack" onclick="switchTab('romaneiofack')">11 · ROMANEIO FACK</button>
   <span class="tab-sep" aria-hidden="true"></span>
   <button class="tab-btn active" data-tab="config" onclick="switchTab('config')">Configurações</button>
 </div>
@@ -1313,6 +1314,23 @@
     </div></div>
     <div class="pr-kpis" id="prKpis"></div>
     <div id="prBlocos"></div>
+  </div>
+</div>
+
+<div class="view" id="view-romaneiofack">
+  <div class="panel">
+    <div class="panel-head">
+      <div><h2>ROMANEIO FACK</h2>
+        <div class="desc">Um <b>Comprovante de Entrega</b> por carga (uma folha A4 cada), no layout do ROMANEIO_FACK. Placa, carga, doca/onda, PRÉ, transportadora, motorista e RG vêm dos dados já carregados na ferramenta; <b>Nº do romaneio, Volumes, NFs, Valor e Cód. transportadora</b> podem ser conferidos/digitados na tabela abaixo (o que for digitado tem prioridade).</div></div>
+      <div class="pd-acoes" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <label style="font-size:12px;">User <input id="rfUser" style="width:90px" onchange="rfUserSalvar()"></label>
+        <label style="font-size:12px;">1º Romaneio N. <input id="rfIni" type="number" style="width:110px" placeholder="ex.: 1078612" onchange="rfRender()"></label>
+        <button class="small" onclick="rfMarcar(true)">Marcar todas</button><button class="small" onclick="rfMarcar(false)">Desmarcar</button>
+        <button class="small danger" onclick="rfLimparCampos()">Limpar digitados</button>
+        <button class="primary" onclick="rfImprimir()">Imprimir marcadas</button>
+      </div>
+    </div>
+    <div id="rfBox"></div>
   </div>
 </div>
 
@@ -2047,7 +2065,8 @@ const ABAS_DEF = [
   {id:'relentrega',    nome:'Relação de Entrega',      n:'7'},
   {id:'ondasfora',     nome:'Ondas Fora da doca',      n:'8'},
   {id:'produtividade', nome:'Produtividade',           n:'9'},
-  {id:'paineldiario',  nome:'PAINEL DIARIO',           n:'10'}
+  {id:'paineldiario',  nome:'PAINEL DIARIO',           n:'10'},
+  {id:'romaneiofack',  nome:'ROMANEIO FACK',           n:'11'}
 ];
 /* abas retiradas de uso: ficam sempre escondidas (não dependem mais do “flegar” em Abas Visíveis e não aparecem na lista). O código delas foi mantido. */
 const ABAS_OCULTAS_FIXAS = ['produtividade'];
@@ -10799,6 +10818,86 @@ document.addEventListener('DOMContentLoaded',function(){
     if(bar&&window.MutationObserver) new MutationObserver(garantir).observe(bar,{childList:true});
     document.addEventListener('click',function(){ setTimeout(garantir,0); },true);
   });
+})();
+</script>
+<script>
+/* =========================================================
+   11 · ROMANEIO FACK — Comprovante de Entrega (uma folha por carga), layout do ROMANEIO_FACK.docx
+   Só lê dados já existentes (STATE / abas 1, 7, Programação, Base TS); não altera nada deles.
+   ========================================================= */
+(function(){
+var LIN = ["FAST SHOP                                                                                                                        FL.00001", "GAN-{hora}                                                                                                                     {data}", "                                                          COMPROVANTE DE ENTREGA", "User: {user}                                                                                                                    EMP: 1                   ", "                                                          FILIAL CD CAJAMAR II                                       Romaneio N. : {rom}", "NF---- GUIA COD.PRODUTO--- DESCRICAO--------------------- EMB VOL DESEMBALADO -----------------PROTOCOLO DE ENTREGA----------------------                                                                                                                                                            ", "", "", "                                                                                                                                                            ", " ----------------------------------------------------------------------------------------------------------------------------------------", "                                                                                                                                                            ", " Total de Volumes neste Romaneio: {vol}            Total de NF(S):  {nfs}                Valor Total das NF(S): R$  {valor}", "              ", " ----------------------------------------------------------------------------------------------------------------------------------------        ", "  ", "                                                                                                                                                         ", "                                                                                                                                                            Emitente: FAST SHOP S.A. ROD. ANHANGUERA S/N KM 37,5 PARTE B8,CAJAMAR,SP-Tel.:-CNPJ:043.708.379/0108-30 IE:241.042.943.117                            ", "                                                                                                                                                            ", "TRANSPORTADORA: {transp}- VEICULO PLACA:{placa}- MOTORISTA: {mot} RG:{rg}", "                                                                                                                                                            ", "O motorista citado acima, Declara sob as penas da Lei, que recebeu o conteudo das Notas Fiscais acima, o correspondente conteudo para                      ", "  efetivo transporte contratado nesta data.                                                                                                               ", "                                                                                                                                                            ", " Sao Paulo;{data}                                                                                                                                        ", "                                                                                                                                                            ", "  ______________________________     ______________________________     ______________________________                                                      ", "   {mot}          Conferente 1: .                     Ajudante 1: .                                                               ", "                                                                                                                                                            ", "  ______________________________     ______________________________     ______________________________                                                      ", "         Conferente 2: .                    Conferente 3: .                     Ajudante 3: .              "];
+var KOV='gdn_rf_ov_v1', KUS='gdn_rf_user_v1', OV={}, OFF={}, SEL=null;
+try{ OV=JSON.parse(localStorage.getItem(KOV)||'{}')||{}; }catch(e){ OV={}; }
+function ov(){ try{ localStorage.setItem(KOV,JSON.stringify(OV)); }catch(e){} }
+function nk(p){ return String(p==null?'':p).toUpperCase().replace(/[^A-Z0-9]/g,''); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function plc(p){ p=nk(p); return p.length===7 ? p.slice(0,3)+'-'+p.slice(3) : p; }          /* ARQ2875 -> ARQ-2875 */
+function num(v){ var n=parseFloat(String(v==null?'':v).replace(/\./g,'').replace(',','.')); return isNaN(n)?0:n; }
+function fmtVol(n){ return Number(n||0).toFixed(2); }
+function fmtVal(v){ if(v===''||v==null) return ''; var n=(typeof v==='number')?v:num(v); return n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function userGet(){ try{ return localStorage.getItem(KUS)||'ROBCS'; }catch(e){ return 'ROBCS'; } }
+window.rfUserSalvar=function(){ var v=(document.getElementById('rfUser').value||'').trim().toUpperCase()||'ROBCS'; try{ localStorage.setItem(KUS,v); }catch(e){} rfRender(); };
+
+/* ---------- modelo: uma linha por carga da 1 · Lista de Carga ---------- */
+function modelo(){
+  var itens=[]; try{ itens=pCargasNumeradas(); }catch(e){}
+  var fl=(STATE.folhas&&STATE.folhas.rows)||[], fm={}; fl.forEach(function(r){ fm[nk(r.placa)]=r; });
+  var rel={}; try{ (REL.rows||[]).forEach(function(r){ (rel[r.pk]=rel[r.pk]||{})[r.nf]=1; }); }catch(e){}
+  var ts={}; (STATE.ts||[]).forEach(function(t){ var k=nk(t.placa), e=ts[k]||(ts[k]={vol:0,nf:0}); e.vol+=num(t.volumes); e.nf+=num(t.qtdNF); });
+  var ini=parseInt((document.getElementById('rfIni')||{}).value,10);
+  return itens.map(function(it,i){
+    var a=it.a, k=nk(a.placa), p=fm[k]||{}, o=OV[k]||{}, t=ts[k]||{vol:0,nf:0};
+    var pres=(a.pres||[]).map(function(x){return x.preRomaneio;}).filter(Boolean);
+    if(!pres.length){ try{ pres=(tsInfoPlaca(a.placa).presOutros)||[]; }catch(e){} }
+    var nNF=rel[placaKey(a.placa)] ? Object.keys(rel[placaKey(a.placa)]).length : t.nf;
+    var doca=''; try{ var d=pDoca(a); if(d!=null&&d!==''&&!it.pend) doca=d+(a.onda?' - '+a.onda:''); }catch(e){}
+    var transp=(p.transp||a.transportadora||'');
+    return { k:k, n:it.n, placa:plc(a.placa), pre:pres.join('/'), doca:doca, mot:(p.mot||''), rg:(p.rg||''), transpNome:transp,
+      cod:o.cod||'', rom:o.rom!=null&&o.rom!==''?o.rom:(isNaN(ini)?'':String(ini+i)),
+      vol:o.vol!=null&&o.vol!==''?o.vol:(t.vol||''), nfs:o.nfs!=null&&o.nfs!==''?o.nfs:(nNF||''), valor:o.valor||'' };
+  });
+}
+/* ---------- folha (texto idêntico ao ROMANEIO_FACK; os campos amarelos são os {tokens}) ---------- */
+function folhaHtml(m){
+  var d=new Date(), p2=function(n){return String(n).padStart(2,'0');};
+  var hora=p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds()), data=p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+String(d.getFullYear()).slice(2);
+  var V={hora:hora,data:data,user:userGet(),rom:m.rom,vol:fmtVol(num(m.vol)),nfs:String(m.nfs),valor:fmtVal(m.valor),
+    transp:(m.cod?m.cod+'-':'')+m.transpNome,placa:m.placa,mot:m.mot,rg:m.rg};
+  var txt=LIN.map(function(l){ return l.replace(/\{(\w+)\}/g,function(_,t){ return V[t]!=null?V[t]:''; }); }).join('\n');
+  return '<div class="rf-pg"><pre class="rf-pre">'+esc(txt)+'</pre><table class="rf-box"><tr><td>CARGA</td><td>'+esc(m.n)+'</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>PRÉ</td><td>'+esc(m.pre)+'</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>DOCA</td><td>'+esc(m.doca)+'</td></tr></table></div>';
+}
+var CSS='.rf-pg{width:210mm;height:296mm;position:relative;box-sizing:border-box;padding:10mm 7.5mm 7.5mm 7.5mm;background:#fff;color:#000;overflow:hidden;page-break-after:always}'
+ +'.rf-pre{margin:0;font:bold 6.5pt/11.3pt "Courier New",Courier,monospace;white-space:pre-wrap;color:#000}'
+ +'.rf-box{position:absolute;left:16.7mm;top:226mm;width:69mm;border-collapse:collapse;font:14pt Calibri,Carlito,Arial,sans-serif;color:#000}'
+ +'.rf-box td{border:1px solid #000;height:8mm;text-align:center;padding:0 1.2mm}.rf-box td:first-child{width:44%}';
+/* ---------- tela ---------- */
+window.rfRender=function(){
+  var box=document.getElementById('rfBox'); if(!box) return;
+  var us=document.getElementById('rfUser'); if(us && document.activeElement!==us) us.value=userGet();
+  var L=modelo();
+  if(!L.length){ box.innerHTML='<div class="empty">Sem cargas. Faça a consolidação/alocação (aba Upload e aba 1 · Lista de Carga) para gerar os romaneios.</div>'; return; }
+  var sel=L.filter(function(m){return m.k===SEL;})[0]||L[0];
+  var inp=function(m,c,w,ph){ return '<input value="'+esc(m[c])+'" style="width:'+w+'px" '+(ph?'placeholder="'+ph+'" ':'')+'onclick="event.stopPropagation()" onchange="rfSet(\''+m.k+'\',\''+c+'\',this.value)">'; };
+  var h='<div class="table-wrap" style="max-height:340px;overflow-y:auto;margin-bottom:14px;"><table><thead><tr><th>Imprimir</th><th>Carga</th><th>Placa</th><th>Doca - onda</th><th>PRÉ</th><th>Transportadora</th><th>Motorista</th><th>RG</th><th>Cód. transp.</th><th>Romaneio N.</th><th>Volumes</th><th>NFs</th><th>Valor NFs (R$)</th></tr></thead><tbody>'
+   + L.map(function(m){ return '<tr onclick="rfSel(\''+m.k+'\')" style="cursor:pointer;'+(m.k===sel.k?'background:var(--bg-3);':'')+'"><td onclick="event.stopPropagation()"><input type="checkbox" '+(OFF[m.k]?'':'checked')+' onchange="rfTog(\''+m.k+'\',this.checked)"></td><td>'+esc(m.n)+'</td><td><b>'+esc(m.placa)+'</b></td><td>'+esc(m.doca)+'</td><td>'+esc(m.pre)+'</td><td>'+esc(m.transpNome)+'</td><td>'+esc(m.mot)+'</td><td>'+esc(m.rg)+'</td><td>'+inp(m,'cod',80,'T000000')+'</td><td>'+inp(m,'rom',90)+'</td><td>'+inp(m,'vol',60)+'</td><td>'+inp(m,'nfs',50)+'</td><td>'+inp(m,'valor',100,'0,00')+'</td></tr>'; }).join('')
+   + '</tbody></table></div><div class="desc" style="margin-bottom:6px;">Pré-visualização da carga selecionada (clique numa linha para trocar):</div>'
+   + '<div style="overflow:auto;background:#3a4560;border:1px solid var(--line);border-radius:8px;padding:14px;"><style>'+CSS+'.rf-pg{margin:0 auto;box-shadow:0 4px 24px rgba(0,0,0,.4)}</style>'+folhaHtml(sel)+'</div>';
+  box.innerHTML=h;
+};
+window.rfSel=function(k){ SEL=k; rfRender(); };
+window.rfTog=function(k,on){ if(on) delete OFF[k]; else OFF[k]=true; };
+window.rfMarcar=function(on){ OFF={}; if(!on) modelo().forEach(function(m){ OFF[m.k]=true; }); rfRender(); };
+window.rfSet=function(k,c,v){ (OV[k]=OV[k]||{})[c]=String(v).trim(); ov(); rfRender(); };
+window.rfLimparCampos=function(){ if(!confirm('Apagar os campos digitados nesta aba (Romaneio N., Volumes, NFs, Valor, Cód. transp.)?')) return; OV={}; ov(); rfRender(); };
+window.rfImprimir=function(){
+  var L=modelo().filter(function(m){return !OFF[m.k];});
+  if(!L.length){ toast('Marque ao menos uma carga.','err'); return; }
+  var w=window.open('','_blank'); if(!w){ toast('O navegador bloqueou a janela de impressão. Libere pop-ups para este site.','err'); return; }
+  w.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>ROMANEIO FACK</title><style>@page{size:A4 portrait;margin:0}html,body{margin:0;padding:0;background:#fff}'+CSS+'</style></head><body>'+L.map(folhaHtml).join('')+'</body></html>');
+  w.document.close(); w.focus(); setTimeout(function(){ try{ w.print(); }catch(e){} },400);
+};
+var _sw=window.switchTab; window.switchTab=function(tab){ _sw.apply(this,arguments); if(tab==='romaneiofack') window.rfRender(); };
 })();
 </script>
 </body>
