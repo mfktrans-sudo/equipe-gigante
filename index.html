@@ -1844,20 +1844,35 @@ const gdnDia = window.gdnDia = {
   _remoto(nome){ clearTimeout(this._rt[nome]); this._rt[nome] = setTimeout(()=>this._puxar(nome, 0), 400); },
   async _puxar(nome, esp){
     const api = this.mods[nome]; if(!api || !this.nuvem || !this.pronto || window.__GDN_RESETANDO) return;
-    if(this._pend[nome] || this._env[nome]) return;                 /* há alteração local a caminho: ela vai para a nuvem e todos convergem */
+    if(this._pend[nome] || this._env[nome]){                          /* há gravação local a caminho: espera ela sair e confere de novo (antes a atualização do outro usuário era descartada aqui e só voltava com F5) */
+      if(esp < 60000){ clearTimeout(this._rt[nome]); this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+1500), 1500); }
+      return;
+    }
     try{
       const rec = await this.nuvem.ler(this.op, nome);
-      if(!rec || !rec.json) return;
+      if(!rec || !rec.json){ if(esp < 6000){ clearTimeout(this._rt[nome]); this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+2000), 2000); } return; }
       this._tl[nome] = rec.t;
       if(rec.json === this._ult[nome]) return;                       /* é o que já temos (eco da própria gravação) */
-      if(window.__GDN_RESETANDO || this._pend[nome] || this._env[nome]) return;
+      if(window.__GDN_RESETANDO) return;
+      if(this._pend[nome] || this._env[nome]){ if(esp < 60000){ clearTimeout(this._rt[nome]); this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+1500), 1500); } return; }
       const a = document.activeElement;                              /* não derruba quem está digitando: espera sair do campo (até 20 s) */
       if(esp < 20000 && a && a.matches && !(api.podeAplicar && api.podeAplicar(a)) && a.matches('textarea,input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=file]):not([type=submit])')){
         this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+1500), 1500); return;
       }
       this._ult[nome] = rec.json;
       api.set(JSON.parse(rec.json));
-    }catch(e){ console.error('Dia no Firebase (tempo real '+nome+')', e); }
+    }catch(e){ console.error('Dia no Firebase (tempo real '+nome+')', e); if(esp < 6000){ clearTimeout(this._rt[nome]); this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+2000), 2000); } }
+  },
+  /* rede de segurança: a cada 30 s confere (só o cabeçalho de cada módulo) se o banco tem uma versão que este computador ainda não recebeu */
+  async _conferir(){
+    if(!this.pronto || !this.nuvem || !this.nuvem.lerT || window.__GDN_RESETANDO || (typeof document !== 'undefined' && document.hidden)) return;
+    for(const nome of Object.keys(this.mods)){
+      try{
+        if(this._pend[nome] || this._env[nome]) continue;
+        const t = await this.nuvem.lerT(this.op, nome);
+        if(t && t !== this._tl[nome]) this._remoto(nome);
+      }catch(e){}
+    }
   },
   async _aplicar(nome){   /* o que está no Firebase vale; se ainda não há nada lá, sobe o que existe neste computador */
     const api = this.mods[nome]; if(!api || !this.nuvem) return;
@@ -1871,8 +1886,8 @@ const gdnDia = window.gdnDia = {
       this.status('⚠ Não consegui ler o dia no Firebase ('+((e && (e.code||e.message))||e)+'). Usando os dados deste navegador.', true);
     }
   },
-  async iniciar(op){ this.op = op; this.pronto = true; await Promise.all(Object.keys(this.mods).map(n=>this._aplicar(n))); },
-  parar(){ this.pronto = false; Object.keys(this._t).forEach(k=>clearTimeout(this._t[k])); Object.keys(this._rt).forEach(k=>clearTimeout(this._rt[k])); },
+  async iniciar(op){ this.op = op; this.pronto = true; clearInterval(this._poll); this._poll = setInterval(()=>this._conferir(), 30000); await Promise.all(Object.keys(this.mods).map(n=>this._aplicar(n))); },
+  parar(){ this.pronto = false; clearInterval(this._poll); Object.keys(this._t).forEach(k=>clearTimeout(this._t[k])); Object.keys(this._rt).forEach(k=>clearTimeout(this._rt[k])); },
   novoEspaco(o){ return this.nuvem ? this.nuvem.novoEspaco(o||{}) : Promise.resolve(false); },
   reiniciar(motivo, o){ if(window.__GDN_RESETANDO) return; try{ novaOperacao(true, Object.assign({recarregar:true, motivo:motivo}, o||{})); }catch(e){ console.error('Reiniciar operação', e); } },
   setHora(h){ if(this.nuvem) this.nuvem.setHora(h); }
@@ -7606,6 +7621,7 @@ async function diaLer(op, nome){
   if(partes.some(x => !x.exists())) return null;
   return {t: meta.t, json: await ungz(partes.map(x => x.data().s).join(''), meta.z)};
 }
+async function diaLerT(op, nome){ const m = await getDoc(doc(db, 'gdn_docas', dId(op, nome, 'm'))); return m.exists() ? (m.data().t || 0) : 0; }
 async function diaApagarOp(op){
   if(!op) return;
   for(const nome of DIA_NOMES){
@@ -7692,7 +7708,7 @@ async function diaIniciar(){
   }finally{ diaOcupado = false; }
 }
 function pararDia(){ diaPararDados(); if(diaUnsub){ diaUnsub(); diaUnsub = null; } clearInterval(diaTimer); diaTimer = null; diaDados = null; gdnDia.parar(); }
-gdnDia.nuvem = {gravar:diaGravar, ler:diaLer, novoEspaco:diaNovoEspaco, setHora:diaSetHora};
+gdnDia.nuvem = {gravar:diaGravar, ler:diaLer, lerT:diaLerT, novoEspaco:diaNovoEspaco, setHora:diaSetHora};
 
 /* =========================================================
    PRESENÇA (usuários online) + AVISO DE UPLOAD EM ANDAMENTO (todos veem a animação e vão para a Lista de Carga ao final)
@@ -11214,6 +11230,7 @@ var _sw=window.switchTab; window.switchTab=function(tab){ _sw.apply(this,argumen
   var _rr = window.renderRelEntrega;
   window.renderRelEntrega = function(){ var r = _rr.apply(this, arguments); salv('relentrega'); return r; };
   window.gdnDia.registrar('relentrega', {
+    podeAplicar: function(a){ return !(a && a.closest && a.closest('#relBox')); },
     get: function(){ return {rows:REL.rows, lista:REL.lista, arqs:REL.arqs}; },
     tem: function(){ return !!((REL.rows||[]).length || REL.lista || (REL.arqs||[]).length); },
     set: function(p){ REL.rows = p.rows||[]; REL.lista = p.lista||null; REL.arqs = p.arqs||[]; try{ _rr(); }catch(e){ console.error(e); } }
