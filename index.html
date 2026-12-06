@@ -10907,9 +10907,11 @@ var KOV='gdn_rf_ov_v1', KUS='gdn_rf_user_v1', OV={}, OFF={}, SEL=null;
 /* ---------- filial do romaneio: CAJ 01 (cód. 33) · D0 · CJ 5 (cód. 05). Sem nenhuma marcada, funciona como antes (todos os PRÉs). ---------- */
 var FILIAIS_BTN=[{rot:'CAJ 01',cod:'33'},{rot:'D0',cod:'D0'},{rot:'CJ 5',cod:'05'}], FIL='';
 function normF(c){ c=String(c==null?'':c).trim().toUpperCase(); if(/^D-?0$/.test(c)) return 'D0'; if(/^\d+$/.test(c)) return c.padStart(2,'0'); return c; }
+/* carga/filial selecionadas passam a ser replicadas aos outros usuários (mesmo registro 'romaneio' do dia); envio em ~0,4 s em vez de 3 s */
+function selSync(){ try{ var g=window.gdnDia; if(!g || window.__GDN_RESETANDO) return; g.salvar('romaneio'); clearTimeout(g._t.romaneio); g._t.romaneio=setTimeout(function(){ g._enviar('romaneio'); },400); }catch(e){} }
 window.rfFilMatch=function(f){ return !FIL || normF(f)===FIL; };
 window.rfFilialSel=function(){ return FIL; };
-window.rfFilialSet=function(cod){ FIL=(FIL===cod)?'':cod; window.rfRender(); };
+window.rfFilialSet=function(cod){ FIL=(FIL===cod)?'':cod; selSync(); window.rfRender(); };
 function rfFilBtns(){
   var el=document.getElementById('rfFil'); if(!el) return;
   var b=el.querySelector('.rff-b'), i=el.querySelector('.rff-i');
@@ -10998,15 +11000,15 @@ function rfpAtualiza(L){
      : 'Digite o número da carga para preencher.';
 }
 window.rfpCarga=function(v){
-  var n=parseInt(v,10); if(isNaN(n)){ SEL=null; rfRender(); return; }
+  var n=parseInt(v,10); if(isNaN(n)){ SEL=null; selSync(); rfRender(); return; }
   var m=modelo().filter(function(x){return x.n===n;})[0];
   if(!m){ toast('Carga '+n+' não encontrada na Lista de Carga.','err'); return; }
-  SEL=m.k; rfRender();
+  SEL=m.k; selSync(); rfRender();
 };
 window.rfpCargaLive=function(v){
   var n=parseInt(v,10); if(isNaN(n)) return;
   var m=modelo().filter(function(x){return x.n===n;})[0]; if(!m) return;      /* sem aviso enquanto digita */
-  SEL=m.k; rfRender();
+  SEL=m.k; selSync(); rfRender();
 };
 window.rfImprimirOriginal=function(){
   var m=modelo().filter(function(x){return x.k===SEL;})[0];
@@ -11028,7 +11030,7 @@ window.rfImprimirFack=function(){
   w.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>ROMANEIO FACK</title><style>@page{size:A4 portrait;margin:0}html,body{margin:0;padding:0;background:#fff}'+CSS+'</style></head><body>'+pg+'</body></html>');
   w.document.close(); w.focus(); setTimeout(function(){ try{ w.print(); }catch(e){} },400);
 };
-window.rfSel=function(k){ SEL=k; rfRender(); };
+window.rfSel=function(k){ SEL=k; selSync(); rfRender(); };
 window.rfTog=function(k,on){ if(on) delete OFF[k]; else OFF[k]=true; };
 window.rfMarcar=function(on){ OFF={}; if(!on) modelo().forEach(function(m){ OFF[m.k]=true; }); rfRender(); };
 window.rfSet=function(k,c,v){ (OV[k]=OV[k]||{})[c]=String(v).trim(); ov(); rfRender(); };
@@ -11039,12 +11041,12 @@ window.rfNovoDia=function(){
   rfRender();
 };
 if(window.gdnDia) window.gdnDia.registrar('romaneio',{
-  get:function(){ return {ov:OV}; },
-  tem:function(){ return Object.keys(OV).length>0; },
-  set:function(p){ OV=(p&&p.ov)||{}; try{ localStorage.setItem(KOV,JSON.stringify(OV)); }catch(e){} rfRender(); }
+  get:function(){ return {ov:OV, sel:SEL, fil:FIL}; },
+  tem:function(){ return Object.keys(OV).length>0 || !!SEL || !!FIL; },
+  set:function(p){ OV=(p&&p.ov)||{}; if(p && ('sel' in p)){ SEL=p.sel||null; FIL=p.fil||''; } try{ localStorage.setItem(KOV,JSON.stringify(OV)); }catch(e){} rfRender(); }
 });
 window.rfOV=function(){ return OV; };
-window.rfLimparCampos=function(){ if(!confirm('Apagar os campos digitados nesta aba (Romaneio N., Volumes, NFs, Valor, Cód. transp.)?')) return; OV={}; ov(); SEL=null; FIL=''; ['rfpCarga','rfpRom','rfpVol','rfpNfs','rfpVal'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; }); rfRender(); };
+window.rfLimparCampos=function(){ if(!confirm('Apagar os campos digitados nesta aba (Romaneio N., Volumes, NFs, Valor, Cód. transp.)?')) return; OV={}; ov(); SEL=null; FIL=''; ['rfpCarga','rfpRom','rfpVol','rfpNfs','rfpVal'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; }); selSync(); rfRender(); };
 window.rfImprimir=function(){
   var L=modelo().filter(function(m){return !OFF[m.k];});
   if(!L.length){ toast('Marque ao menos uma carga.','err'); return; }
