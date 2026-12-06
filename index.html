@@ -1324,7 +1324,7 @@
         <div class="desc">Um <b>Comprovante de Entrega</b> por carga (uma folha A4 cada), no layout do ROMANEIO_FACK. Placa, carga, doca/onda, PRÉ, transportadora, motorista e RG vêm dos dados já carregados na ferramenta; <b>Nº do romaneio, Volumes, NFs, Valor e Cód. transportadora</b> podem ser conferidos/digitados na tabela abaixo (o que for digitado tem prioridade).</div></div>
       <div class="pd-acoes" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <label style="font-size:12px;">User <input id="rfUser" style="width:90px" onchange="rfUserSalvar()"></label>
-        <label style="font-size:12px;">1º Romaneio N. <input id="rfIni" type="number" style="width:110px" placeholder="ex.: 1078612" onchange="rfRender()"></label>
+        <label style="font-size:12px;">1º Romaneio N. <input id="rfIni" type="number" style="width:110px" placeholder="ex.: 1078612" onchange="rfIniMudou()"></label>
         <button class="small" onclick="rfMarcar(true)">Marcar todas</button><button class="small" onclick="rfMarcar(false)">Desmarcar</button>
         <button class="small danger" onclick="rfLimparCampos()">Limpar digitados</button>
         <button class="primary" onclick="rfImprimir()">Imprimir marcadas</button>
@@ -1846,7 +1846,7 @@ const gdnDia = window.gdnDia = {
       if(rec.json === this._ult[nome]) return;                       /* é o que já temos (eco da própria gravação) */
       if(window.__GDN_RESETANDO || this._pend[nome] || this._env[nome]) return;
       const a = document.activeElement;                              /* não derruba quem está digitando: espera sair do campo (até 20 s) */
-      if(esp < 20000 && a && a.matches && a.matches('textarea,input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=file]):not([type=submit])')){
+      if(esp < 20000 && a && a.matches && !(api.podeAplicar && api.podeAplicar(a)) && a.matches('textarea,input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=file]):not([type=submit])')){
         this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+1500), 1500); return;
       }
       this._ult[nome] = rec.json;
@@ -10909,6 +10909,7 @@ var FILIAIS_BTN=[{rot:'CAJ 01',cod:'33'},{rot:'D0',cod:'D0'},{rot:'CJ 5',cod:'05
 function normF(c){ c=String(c==null?'':c).trim().toUpperCase(); if(/^D-?0$/.test(c)) return 'D0'; if(/^\d+$/.test(c)) return c.padStart(2,'0'); return c; }
 /* carga/filial selecionadas passam a ser replicadas aos outros usuários (mesmo registro 'romaneio' do dia); envio em ~0,4 s em vez de 3 s */
 function selSync(){ try{ var g=window.gdnDia; if(!g || window.__GDN_RESETANDO) return; g.salvar('romaneio'); clearTimeout(g._t.romaneio); g._t.romaneio=setTimeout(function(){ g._enviar('romaneio'); },400); }catch(e){} }
+window.rfIniMudou=function(){ selSync(); rfRender(); };
 window.rfFilMatch=function(f){ return !FIL || normF(f)===FIL; };
 window.rfFilialSel=function(){ return FIL; };
 window.rfFilialSet=function(cod){ FIL=(FIL===cod)?'':cod; selSync(); window.rfRender(); };
@@ -11041,9 +11042,17 @@ window.rfNovoDia=function(){
   rfRender();
 };
 if(window.gdnDia) window.gdnDia.registrar('romaneio',{
-  get:function(){ return {ov:OV, sel:SEL, fil:FIL}; },
-  tem:function(){ return Object.keys(OV).length>0 || !!SEL || !!FIL; },
-  set:function(p){ OV=(p&&p.ov)||{}; if(p && ('sel' in p)){ SEL=p.sel||null; FIL=p.fil||''; } try{ localStorage.setItem(KOV,JSON.stringify(OV)); }catch(e){} rfRender(); }
+  /* aceita atualização do outro usuário mesmo com o cursor no painel (CARGA etc.); só espera se o cursor está nos campos da tabela, que seriam redesenhados */
+  podeAplicar:function(a){ return !(a && a.closest && a.closest('#rfBox')); },
+  get:function(){ return {ov:OV, sel:SEL, fil:FIL, ini:((document.getElementById('rfIni')||{}).value||'')}; },
+  tem:function(){ return Object.keys(OV).length>0 || !!SEL || !!FIL || !!((document.getElementById('rfIni')||{}).value); },
+  set:function(p){
+    OV=(p&&p.ov)||{}; if(p && ('sel' in p)){ SEL=p.sel||null; FIL=p.fil||''; }
+    if(p && ('ini' in p)){ var ei=document.getElementById('rfIni'); if(ei && document.activeElement!==ei) ei.value=p.ini||''; }
+    try{ localStorage.setItem(KOV,JSON.stringify(OV)); }catch(e){}
+    rfRender();
+    if(p && ('sel' in p)){ try{ var ec=document.getElementById('rfpCarga'), mm=modelo().filter(function(x){return x.k===SEL;})[0]; if(ec) ec.value=mm?mm.n:''; }catch(e){} }   /* o campo CARGA também muda quando está com o cursor */
+  }
 });
 window.rfOV=function(){ return OV; };
 window.rfLimparCampos=function(){ if(!confirm('Apagar os campos digitados nesta aba (Romaneio N., Volumes, NFs, Valor, Cód. transp.)?')) return; OV={}; ov(); SEL=null; FIL=''; ['rfpCarga','rfpRom','rfpVol','rfpNfs','rfpVal'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; }); selSync(); rfRender(); };
@@ -11163,6 +11172,7 @@ function dados(n){
 var SELPRE={};   /* pré escolhido por placa (só nesta tela) */
 function preAtual(d){
   var o=ov()[d.k]||{};
+  if(o.of_sel && d.pres.some(function(x){return x.pre===o.of_sel;})) return o.of_sel;      /* escolha replicada entre usuários */
   if(SELPRE[d.k] && d.pres.some(function(x){return x.pre===SELPRE[d.k];})) return SELPRE[d.k];
   var nx=d.pres.filter(function(x){ return !o['of_ok_'+x.pre]; })[0] || d.pres[0];      /* primeiro ainda não copiado */
   return nx ? nx.pre : '';
@@ -11195,7 +11205,7 @@ function desenhar(){
     +'<details><summary>Ver texto ('+lines.length+' linhas)</summary><pre class="rfo-p">'+lines.map(function(l,i){ return (i+1)+': '+esc(l.replace(/^ {6,}/,function(s){ return '['+s.length+' espaços]'; })); }).join('\n')+'</pre></details>';
   box.innerHTML=h;
 }
-window.rfOfPre=function(k,pre){ SELPRE[k]=pre; desenhar(); };
+window.rfOfPre=function(k,pre){ SELPRE[k]=pre; if(typeof rfSet==='function') rfSet(k,'of_sel',pre); else desenhar(); };
 window.rfOfSet=function(k,c,v){ if(typeof rfSet==='function') rfSet(k,c,v); };
 window.rfOfAsk=function(cpf,v){ setAsk(cpf,v); desenhar(); };
 /* cópia SÍNCRONA (execCommand) para funcionar no mesmo clique que abre a janela de impressão; clipboard API só como reserva */
