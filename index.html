@@ -11044,7 +11044,7 @@ if(window.gdnDia) window.gdnDia.registrar('romaneio',{
   set:function(p){ OV=(p&&p.ov)||{}; try{ localStorage.setItem(KOV,JSON.stringify(OV)); }catch(e){} rfRender(); }
 });
 window.rfOV=function(){ return OV; };
-window.rfLimparCampos=function(){ if(!confirm('Apagar os campos digitados nesta aba (Romaneio N., Volumes, NFs, Valor, Cód. transp.)?')) return; OV={}; ov(); rfRender(); };
+window.rfLimparCampos=function(){ if(!confirm('Apagar os campos digitados nesta aba (Romaneio N., Volumes, NFs, Valor, Cód. transp.)?')) return; OV={}; ov(); SEL=null; FIL=''; ['rfpCarga','rfpRom','rfpVol','rfpNfs','rfpVal'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; }); rfRender(); };
 window.rfImprimir=function(){
   var L=modelo().filter(function(m){return !OFF[m.k];});
   if(!L.length){ toast('Marque ao menos uma carga.','err'); return; }
