@@ -600,7 +600,7 @@
   <button class="tab-btn" data-tab="ondasfora" onclick="switchTab('ondasfora')">8 · Ondas Fora da doca</button>
   <button class="tab-btn" data-tab="produtividade" onclick="switchTab('produtividade')">9 · Produtividade</button>
   <button class="tab-btn" data-tab="paineldiario" onclick="switchTab('paineldiario')">10 · PAINEL DIARIO</button>
-  <button class="tab-btn" data-tab="romaneiofack" onclick="switchTab('romaneiofack')">11 · ROMANEIO FACK</button>
+  <button class="tab-btn" data-tab="romaneiofack" onclick="switchTab('romaneiofack')">11 · ROMANEIO FAKE</button>
   <span class="tab-sep" aria-hidden="true"></span>
   <button class="tab-btn active" data-tab="config" onclick="switchTab('config')">Configurações</button>
 </div>
@@ -1320,7 +1320,7 @@
 <div class="view" id="view-romaneiofack">
   <div class="panel">
     <div class="panel-head">
-      <div><h2>ROMANEIO FACK</h2>
+      <div><h2>ROMANEIO FAKE</h2>
         <div class="desc">Um <b>Comprovante de Entrega</b> por carga (uma folha A4 cada), no layout do ROMANEIO_FACK. Placa, carga, doca/onda, PRÉ, transportadora, motorista e RG vêm dos dados já carregados na ferramenta; <b>Nº do romaneio, Volumes, NFs, Valor e Cód. transportadora</b> podem ser conferidos/digitados na tabela abaixo (o que for digitado tem prioridade).</div></div>
       <div class="pd-acoes" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <label style="font-size:12px;">User <input id="rfUser" style="width:90px" onchange="rfUserSalvar()"></label>
@@ -1334,6 +1334,8 @@
       <div id="rfPrev" style="flex:1 1 830px;min-width:0;"></div>
       <div id="rfPainel" style="display:flex;flex-direction:column;gap:12px;width:250px;flex:0 0 250px;position:sticky;top:10px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg-3);">
         <style>#rfPainel label,#rfPainel .rfp-b{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:700;text-align:center;letter-spacing:.04em}#rfPainel input{width:100%;box-sizing:border-box;text-align:center;font-size:16px;font-weight:700;padding:6px}#rfPainel .rfp-l{display:flex;flex-direction:row;gap:10px;align-items:flex-end}#rfPainel .rfp-l label.rfp-c{flex:0 0 70px}#rfPainel .rfp-l .rfp-b{flex:1}#rfPainel .rfp-fack{background:#ffeb3b;color:#000;font-weight:800;font-size:18px;padding:8px 10px;border:1px solid #b8a600;border-radius:6px;cursor:pointer}</style>
+        <style>#rfFil{display:flex;flex-direction:column;gap:6px}#rfFil .rff-t{font-size:11px;font-weight:700;text-align:center;letter-spacing:.04em}#rfFil .rff-b{display:flex;gap:6px}#rfFil button{flex:1;padding:8px 4px;font-weight:800;font-size:14px;border:1px solid var(--line);border-radius:6px;cursor:pointer;background:var(--bg-2,transparent);color:inherit}#rfFil button.on{background:#ffeb3b;color:#000;border-color:#b8a600}#rfFil .rff-i{font-size:11px;text-align:center;color:var(--text-2)}</style>
+        <div id="rfFil"><div class="rff-t">FILIAL DO ROMANEIO</div><div class="rff-b"></div><div class="rff-i"></div></div>
         <label>CARGA<input id="rfpCarga" type="number" min="1" oninput="rfpCargaLive(this.value)" onchange="rfpCarga(this.value)"></label>
         <label>ROMANEIO<input id="rfpRom" oninput="rfpSet('rom',this.value)"></label>
         <label>QUAT. VOLUMES<input id="rfpVol" type="number" min="0" oninput="rfpSet('volBase',this.value)"></label>
@@ -2115,7 +2117,7 @@ const ABAS_DEF = [
   {id:'ondasfora',     nome:'Ondas Fora da doca',      n:'8'},
   {id:'produtividade', nome:'Produtividade',           n:'9'},
   {id:'paineldiario',  nome:'PAINEL DIARIO',           n:'10'},
-  {id:'romaneiofack',  nome:'ROMANEIO FACK',           n:'11'}
+  {id:'romaneiofack',  nome:'ROMANEIO FAKE',           n:'11'}
 ];
 /* abas retiradas de uso: ficam sempre escondidas (não dependem mais do “flegar” em Abas Visíveis e não aparecem na lista). O código delas foi mantido. */
 const ABAS_OCULTAS_FIXAS = ['produtividade'];
@@ -10902,6 +10904,18 @@ document.addEventListener('DOMContentLoaded',function(){
 (function(){
 var LIN = ["FAST SHOP                                                                                                                        FL.00001", "GAN-{hora}                                                                                                                     {data}", "                                                          COMPROVANTE DE ENTREGA", "User: {user}                                                                                                                    EMP: 1                   ", "                                                          FILIAL CD CAJAMAR II                                       Romaneio N. : {rom}", "NF---- GUIA COD.PRODUTO--- DESCRICAO--------------------- EMB VOL DESEMBALADO -----------------PROTOCOLO DE ENTREGA----------------------                                                                                                                                                            ", "", "", "                                                                                                                                                            ", " ----------------------------------------------------------------------------------------------------------------------------------------", "                                                                                                                                                            ", " Total de Volumes neste Romaneio: {vol}            Total de NF(S):  {nfs}                Valor Total das NF(S): R$  {valor}", "              ", " ----------------------------------------------------------------------------------------------------------------------------------------        ", "  ", "                                                                                                                                                         ", "                                                                                                                                                            Emitente: FAST SHOP S.A. ROD. ANHANGUERA S/N KM 37,5 PARTE B8,CAJAMAR,SP-Tel.:-CNPJ:043.708.379/0108-30 IE:241.042.943.117                            ", "                                                                                                                                                            ", "TRANSPORTADORA: {transp}- VEICULO PLACA:{placa}- MOTORISTA: {mot} RG:{rg}", "                                                                                                                                                            ", "O motorista citado acima, Declara sob as penas da Lei, que recebeu o conteudo das Notas Fiscais acima, o correspondente conteudo para                      ", "  efetivo transporte contratado nesta data.                                                                                                               ", "                                                                                                                                                            ", " Sao Paulo;{data}                                                                                                                                        ", "                                                                                                                                                            ", "  ______________________________     ______________________________     ______________________________                                                      ", "   {mot}          Conferente 1: .                     Ajudante 1: .                                                               ", "                                                                                                                                                            ", "  ______________________________     ______________________________     ______________________________                                                      ", "         Conferente 2: .                    Conferente 3: .                     Ajudante 3: .              "];
 var KOV='gdn_rf_ov_v1', KUS='gdn_rf_user_v1', OV={}, OFF={}, SEL=null;
+/* ---------- filial do romaneio: CAJ 01 (cód. 33) · D0 · CJ 5 (cód. 05). Sem nenhuma marcada, funciona como antes (todos os PRÉs). ---------- */
+var FILIAIS_BTN=[{rot:'CAJ 01',cod:'33'},{rot:'D0',cod:'D0'},{rot:'CJ 5',cod:'05'}], FIL='';
+function normF(c){ c=String(c==null?'':c).trim().toUpperCase(); if(/^D-?0$/.test(c)) return 'D0'; if(/^\d+$/.test(c)) return c.padStart(2,'0'); return c; }
+window.rfFilMatch=function(f){ return !FIL || normF(f)===FIL; };
+window.rfFilialSel=function(){ return FIL; };
+window.rfFilialSet=function(cod){ FIL=(FIL===cod)?'':cod; window.rfRender(); };
+function rfFilBtns(){
+  var el=document.getElementById('rfFil'); if(!el) return;
+  var b=el.querySelector('.rff-b'), i=el.querySelector('.rff-i');
+  b.innerHTML=FILIAIS_BTN.map(function(f){ return '<button type="button" class="'+(FIL===f.cod?'on':'')+'" title="Filial '+f.cod+'" onclick="rfFilialSet(\''+f.cod+'\')">'+f.rot+'</button>'; }).join('');
+  i.textContent = FIL ? 'Usando só os PRÉs da filial '+(FILIAIS_BTN.filter(function(f){return f.cod===FIL;})[0]||{}).rot+' (clique de novo para desmarcar)' : 'Nenhuma marcada: usa todos os PRÉs da carga';
+}
 try{ OV=JSON.parse(localStorage.getItem(KOV)||'{}')||{}; }catch(e){ OV={}; }
 function ov(){ try{ localStorage.setItem(KOV,JSON.stringify(OV)); }catch(e){} try{ if(window.gdnDia && !window.__GDN_RESETANDO) window.gdnDia.salvar('romaneio'); }catch(e){} }
 function nk(p){ return String(p==null?'':p).toUpperCase().replace(/[^A-Z0-9]/g,''); }
@@ -10924,8 +10938,8 @@ function modelo(){
   var ini=parseInt((document.getElementById('rfIni')||{}).value,10);
   return itens.map(function(it,i){
     var a=it.a, k=nk(a.placa), p=fm[k]||{}, o=OV[k]||{}, t=ts[k]||{vol:0,nf:0};
-    var pres=(a.pres||[]).map(function(x){return x.preRomaneio;}).filter(Boolean);
-    if(!pres.length){ try{ pres=(tsInfoPlaca(a.placa).presOutros)||[]; }catch(e){} }
+    var pres=(a.pres||[]).filter(function(x){return rfFilMatch(x.filial);}).map(function(x){return x.preRomaneio;}).filter(Boolean);
+    if(!pres.length && !(FIL && (a.pres||[]).length)){ try{ pres=(tsInfoPlaca(a.placa).presOutros)||[]; }catch(e){} }
     var nNF=rel[placaKey(a.placa)] ? Object.keys(rel[placaKey(a.placa)]).length : t.nf;
     var doca=''; try{ var d=pDoca(a); if(d!=null&&d!==''&&!it.pend) doca=d+(a.onda?' - '+a.onda:''); }catch(e){}
     var transp=(p.transp||a.transportadora||'');
@@ -10961,6 +10975,7 @@ window.rfRender=function(){
   var box=document.getElementById('rfBox'); if(!box) return;
   var us=document.getElementById('rfUser'); if(us && document.activeElement!==us) us.value=userGet();
   var L=modelo();
+  try{ rfFilBtns(); }catch(e){}
   try{ rfpAtualiza(L); }catch(e){}
   if(!L.length){ box.innerHTML='<div class="empty">Sem cargas. Faça a consolidação/alocação (aba Upload e aba 1 · Lista de Carga) para gerar os romaneios.</div>'; var pv0=document.getElementById('rfPrev'); if(pv0) pv0.innerHTML=''; return; }
   var sel=L.filter(function(m){return m.k===SEL;})[0]||{k:null,n:'',placa:'',pre:'',doca:'',mot:'',rg:'',transpNome:'',cod:'',rom:'',vol:'',nfs:'',valor:''};   /* sem carga informada no painel: folha em branco */
@@ -10977,7 +10992,7 @@ function rfpAtualiza(L){
   var set=function(id,v){ var e=document.getElementById(id); if(e && document.activeElement!==e) e.value=v; };
   set('rfpCarga', m?m.n:''); set('rfpRom', m?m.rom:''); set('rfpVol', m?m.volBase:''); set('rfpNfs', m?m.nfs:''); set('rfpVal', m?m.valor:'');
   var inf=document.getElementById('rfpInfo'); if(!inf) return;
-  inf.innerHTML = m ? '<b>'+esc(m.placa)+'</b> · '+esc(m.transpNome)+' · '+esc(m.mot)+' · RG '+esc(m.rg)+' · PRÉ '+esc(m.pre)+' · Doca '+esc(m.doca)
+  inf.innerHTML = m ? '<b>'+esc(m.placa)+'</b> · '+esc(m.transpNome)+' · '+esc(m.mot)+' · RG '+esc(m.rg)+' · PRÉ '+esc(m.pre)+(FIL&&!m.pre?' <b>(sem PRÉ desta filial nesta carga)</b>':'')+' · Doca '+esc(m.doca)
      +' — Volumes na folha: <b>'+esc(fmtVol(num(m.vol)))+'</b>'+(m.isca?(m.volBase!==''?' (digitado '+esc(m.volBase)+' + 1 da isca)':' · placa com isca'):'')
      +(String(m.valor)===''?' · <b>valor em branco: sai faixa preta</b>':'')
      : 'Digite o número da carga para preencher.';
@@ -11139,8 +11154,8 @@ function dados(n){
   var it=itens.filter(function(x){return x.n===n;})[0]; if(!it) return null;
   var a=it.a, k=nk(a.placa);
   var rows=(STATE.folhas && STATE.folhas.rows) || [], p=rows.filter(function(r){return nk(r.placa)===k;})[0] || null;   /* Programação (aba 5): CPF, nome, RG, transportadora */
-  var pres=(a.pres||[]).map(function(x){ return {pre:String(x.preRomaneio), filial:x.filial}; }).filter(function(x){return x.pre;});
-  if(!pres.length){ try{ pres=((tsInfoPlaca(a.placa).presOutros)||[]).map(function(x){ return {pre:String(x), filial:''}; }); }catch(e){} }
+  var pres=(a.pres||[]).filter(function(x){ return !window.rfFilMatch || window.rfFilMatch(x.filial); }).map(function(x){ return {pre:String(x.preRomaneio), filial:x.filial}; }).filter(function(x){return x.pre;});
+  if(!pres.length && !(window.rfFilialSel && window.rfFilialSel() && (a.pres||[]).length)){ try{ pres=((tsInfoPlaca(a.placa).presOutros)||[]).map(function(x){ return {pre:String(x), filial:''}; }); }catch(e){} }
   return { n:n, k:k, pend:!!it.pend, placa:fmtPlaca(a.placa), cpf:p?digits(p.cpf):'', nome:p?p.mot:'', rg:p?p.rg:'', transp:(p&&p.transp)||a.transportadora||'', temProg:!!p, pres:pres, codAuto:codAuto(p?p.cpf:'', (p&&p.transp)||a.transportadora||'') };
 }
 var SELPRE={};   /* pré escolhido por placa (só nesta tela) */
@@ -11168,7 +11183,7 @@ function desenhar(){
   if(!d.temProg) h+='<div class="rfo-w">Placa não encontrada na Programação (aba 5): carregue o arquivo para trazer CPF, nome e RG.</div>';
   else if(!cpfv) h+='<div class="rfo-w">A Programação não traz CPF para esta placa.</div>';
   if(!cod) h+='<div class="rfo-w">Código T da transportadora não encontrado: digite em "Cód. transp." na tabela abaixo (fica salvo para todos).</div>';
-  if(!d.pres.length) h+='<div class="rfo-w">Carga sem PRÉ.</div>';
+  if(!d.pres.length) h+='<div class="rfo-w">Carga sem PRÉ'+(window.rfFilialSel&&window.rfFilialSel()?' da filial selecionada':'')+'.</div>';
   else h+='<div class="rfo-c">PRÉ: '+d.pres.map(function(x){ var feito=o['of_ok_'+x.pre];
       return '<button class="small '+(x.pre===pre?'primary':'')+'" onclick="rfOfPre(\''+d.k+'\',\''+x.pre+'\')" title="'+(feito?'Copiado por '+esc(String(feito).split('|')[0])+' às '+esc(String(feito).split('|')[1]||''):'ainda não copiado')+'">'+esc(x.pre)+(x.filial?' · '+esc(typeof nomeFilial==='function'?nomeFilial(x.filial):x.filial):'')+(feito?' ✓':'')+'</button>'; }).join('')+'</div>';
   h+='<label class="rfo-l">Destino (Conferente 1)<input value="'+esc(o.of_dest||'')+'" style="text-transform:uppercase" onchange="rfOfSet(\''+d.k+'\',\'of_dest\',this.value)"></label>'
@@ -11193,7 +11208,7 @@ function copiar(silencioso){
   try{
     var n=cargaDigitada(), d=n!=null?dados(n):null; if(!d){ if(!silencioso) toast('Informe o número da carga.','err'); return false; }
     var o=ov()[d.k]||{}, pre=preAtual(d), cpfv=digits(d.cpf), cod=o.cod||d.codAuto.cod;
-    if(!pre){ toast('Carga '+d.n+' sem PRÉ: texto do GAN não copiado.','err'); return false; }
+    if(!pre){ toast('Carga '+d.n+' sem PRÉ'+(window.rfFilialSel&&window.rfFilialSel()?' da filial selecionada':'')+': texto do GAN não copiado.','err'); return false; }
     if(!cpfv){ toast('Carga '+d.n+': sem CPF na Programação (aba 5): texto do GAN não copiado.','err'); return false; }
     var txt=texto(montar(d,{cod:cod,pre:pre,dest:o.of_dest,lacre:o.of_lacre,pergunta:ask(cpfv)}));
     if(!copiarTexto(txt)){ toast('O navegador bloqueou a cópia. Use o botão "Copiar para o GAN".','err'); return false; }
