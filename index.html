@@ -712,7 +712,7 @@
       <div style="display:grid;gap:4px;">
         <div id="fluxoOpcoes" style="display:none;gap:4px;">
         <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);cursor:pointer;"><input type="checkbox" id="fluxoAuto" checked onchange="fluxoAutoMudou()"> Consolidar e alocar sozinho após o envio</label>
-        <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);cursor:pointer;" title="Quando uma nova versão da ferramenta for aplicada, apaga os arquivos e dados do dia em todas as abas (F5 não apaga: o dia fica salvo no Firebase). Configurações, cadastros e equipe são mantidos."><input type="checkbox" id="limparAoAtualizar" checked onchange="limparAoAtualizarMudou()"> Limpar a operação quando uma nova versão da ferramenta for aplicada</label>
+        <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);cursor:pointer;" title="Quando uma nova versão da ferramenta for aplicada, apaga os arquivos e dados do dia em todas as abas (F5 não apaga: o dia fica salvo no Firebase). Configurações, cadastros e equipe são mantidos."><input type="checkbox" id="limparAoAtualizar" onchange="limparAoAtualizarMudou()"> Limpar a operação quando uma nova versão da ferramenta for aplicada</label>
         <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);" title="Na hora escolhida (horário de Brasília) a operação em andamento é encerrada: arquivos e dados do dia são apagados em todas as abas e computadores. Se alguém já tiver zerado há menos de 4 horas, não zera de novo."> Encerrar e limpar a operação sozinho às <input type="time" id="diaResetHora" value="06:00" onchange="gdnDia.setHora(this.value)" style="width:auto;padding:2px 6px"> (Brasília)</label>
         </div>
         <div id="diaNuvemStatus" style="display:none;font-size:12px;color:var(--text-2);"></div>
@@ -1800,32 +1800,55 @@ gdnCarregarReserva();
    ========================================================= */
 const GDN_DIA_CAMPOS = ['cargas','presOrfaos','alocacao','ondaStatus','iscas','iscaLote','folhas','folhasArqs','ts','prioReg'];
 const gdnDia = window.gdnDia = {
-  op:null, pronto:false, mods:{}, nuvem:null, _t:{}, _ult:{},
+  op:null, pronto:false, mods:{}, nuvem:null, _t:{}, _ult:{}, _pend:{}, _env:{}, _rt:{}, _tl:{},
   registrar(nome, api){ this.mods[nome] = api; if(this.pronto) this._aplicar(nome); },
   status(txt, erro){ const el = document.getElementById('diaNuvemStatus'); if(el){ el.textContent = txt; el.style.color = erro ? 'var(--red,#c0392b)' : 'inherit'; el.style.display = erro ? 'block' : 'none'; } },   /* só aparece quando há problema */
   salvar(nome){   /* chamado pelos módulos a cada gravação local; envia ao Firebase 3 s depois da última mudança */
     if(window.__GDN_RESETANDO || !this.pronto || !this.nuvem || !this.mods[nome]) return;
+    this._pend[nome] = true;
     clearTimeout(this._t[nome]); this._t[nome] = setTimeout(()=>this._enviar(nome), 3000);
   },
   async _enviar(nome){
+    this._pend[nome] = false;
     if(window.__GDN_RESETANDO || !this.pronto) return;
+    this._env[nome] = true;
     try{
+      if(this._ult[nome] === undefined && this.mods[nome].tem && !this.mods[nome].tem()) return;   /* nunca sincronizado e vazio: não cria registro vazio na nuvem */
       const json = JSON.stringify(this.mods[nome].get());
       if(json === this._ult[nome]) return;
-      await this.nuvem.gravar(this.op, nome, json);
-      this._ult[nome] = json;
+      const t = await this.nuvem.gravar(this.op, nome, json);
+      this._ult[nome] = json; if(t) this._tl[nome] = t;
       this.status('☁ Dados do dia salvos no Firebase às '+new Date().toLocaleTimeString('pt-BR')+' (operação '+this.op+').');
     }catch(e){
       console.error('Dia no Firebase (gravar '+nome+')', e);
       this.status('⚠ Não foi possível salvar o dia no Firebase ('+((e && (e.code||e.message))||e)+'). Os dados continuam neste navegador. Confira as regras do Firestore para a coleção gdn_docas.', true);
-    }
+    }finally{ this._env[nome] = false; }
+  },
+  /* TEMPO REAL: outro usuário gravou este módulo no Firebase → baixa e aplica aqui (o listener fica no módulo do Firebase, diaEscutarDados) */
+  _remoto(nome){ clearTimeout(this._rt[nome]); this._rt[nome] = setTimeout(()=>this._puxar(nome, 0), 400); },
+  async _puxar(nome, esp){
+    const api = this.mods[nome]; if(!api || !this.nuvem || !this.pronto || window.__GDN_RESETANDO) return;
+    if(this._pend[nome] || this._env[nome]) return;                 /* há alteração local a caminho: ela vai para a nuvem e todos convergem */
+    try{
+      const rec = await this.nuvem.ler(this.op, nome);
+      if(!rec || !rec.json) return;
+      this._tl[nome] = rec.t;
+      if(rec.json === this._ult[nome]) return;                       /* é o que já temos (eco da própria gravação) */
+      if(window.__GDN_RESETANDO || this._pend[nome] || this._env[nome]) return;
+      const a = document.activeElement;                              /* não derruba quem está digitando: espera sair do campo (até 20 s) */
+      if(esp < 20000 && a && a.matches && a.matches('textarea,input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=file]):not([type=submit])')){
+        this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+1500), 1500); return;
+      }
+      this._ult[nome] = rec.json;
+      api.set(JSON.parse(rec.json));
+    }catch(e){ console.error('Dia no Firebase (tempo real '+nome+')', e); }
   },
   async _aplicar(nome){   /* o que está no Firebase vale; se ainda não há nada lá, sobe o que existe neste computador */
     const api = this.mods[nome]; if(!api || !this.nuvem) return;
     try{
       const rec = await this.nuvem.ler(this.op, nome);
       if(window.__GDN_RESETANDO) return;
-      if(rec && rec.json){ this._ult[nome] = rec.json; api.set(JSON.parse(rec.json)); }
+      if(rec && rec.json){ this._ult[nome] = rec.json; this._tl[nome] = rec.t; api.set(JSON.parse(rec.json)); }
       else if(api.tem()){ this._ult[nome] = null; this.salvar(nome); }
     }catch(e){
       console.error('Dia no Firebase (ler '+nome+')', e);
@@ -1833,7 +1856,7 @@ const gdnDia = window.gdnDia = {
     }
   },
   async iniciar(op){ this.op = op; this.pronto = true; await Promise.all(Object.keys(this.mods).map(n=>this._aplicar(n))); },
-  parar(){ this.pronto = false; Object.keys(this._t).forEach(k=>clearTimeout(this._t[k])); },
+  parar(){ this.pronto = false; Object.keys(this._t).forEach(k=>clearTimeout(this._t[k])); Object.keys(this._rt).forEach(k=>clearTimeout(this._rt[k])); },
   novoEspaco(o){ return this.nuvem ? this.nuvem.novoEspaco(o||{}) : Promise.resolve(false); },
   reiniciar(motivo, o){ if(window.__GDN_RESETANDO) return; try{ novaOperacao(true, Object.assign({recarregar:true, motivo:motivo}, o||{})); }catch(e){ console.error('Reiniciar operação', e); } },
   setHora(h){ if(this.nuvem) this.nuvem.setHora(h); }
@@ -1885,6 +1908,7 @@ function novaOperacao(auto, opts){
     '• Iscas: placas/docas de prioridade e arquivo de iscas\n'+
     '• Entrada de Veículos CD: programações carregadas\n'+
     '• Relação de Entrega: relatórios e Lista de Carga carregados\n'+
+    '• Romaneio Fack: campos digitados (Romaneio N., Volumes, NFs, Valor, Cód. transp.) e carga selecionada\n'+
     '• Filtros e campos de busca\n\n'+
     'NÃO são apagados (ficam salvos no Firebase): tudo de Configurações — Parâmetros (unidades, docas bloqueadas/indisponíveis e extras, faixas de doca, transportadoras, filiais), Cadastro de Placas, tabelas das iscas e Abas Visíveis —, as opções salvas (Excel, fluxo automático), a equipe cadastrada na Produtividade e a assinatura.\n\n'+
     '• Dados do dia salvos no Firebase: também são apagados (abre um espaço novo para a próxima operação)\n\n'+
@@ -1893,7 +1917,7 @@ function novaOperacao(auto, opts){
   /* cada passo roda isolado: se um falhar, os demais continuam e a operação não fica "meio limpa" */
   /* bloqueia regravações vindas de leituras de arquivo que ainda estavam em andamento; só os passos abaixo podem gravar */
   window.__GDN_RESETANDO = true; window.__GDN_PERSIST_OK = true;
-  const CHAVES_DIA = ['kc_kit_v1','cs_saida_v1','pd_painel_v1'];   // só dados do dia dos módulos; preferências (fluxo_auto_v1, relXlsxOpts) e Configurações NÃO são apagadas
+  const CHAVES_DIA = ['kc_kit_v1','cs_saida_v1','pd_painel_v1','gdn_rf_ov_v1'];   // só dados do dia dos módulos; preferências (fluxo_auto_v1, relXlsxOpts) e Configurações NÃO são apagadas
   let salvou = false;
   const passo = (nome, fn)=>{ try{ fn(); }catch(e){ console.error('Novo dia · '+nome, e); } };
   const vazio = id=>{ const el=document.getElementById(id); if(el){ if('value' in el) el.value=''; } };
@@ -1926,6 +1950,7 @@ function novaOperacao(auto, opts){
   let prodLimpo = null;
   passo('produtividade (aba 9)',   ()=>{ if(typeof window.prodNovoDia==='function') prodLimpo = window.prodNovoDia(); });
   passo('relação de entrega (aba 7)', ()=>{ REL.rows=[]; REL.lista=null; REL.arqs=[]; REL.sel=null; REL.off={}; });
+  passo('romaneio fack (aba 11)', ()=>{ if(typeof window.rfNovoDia==='function') window.rfNovoDia(); });
   let nuvemLimpa = null;
   passo('dia no Firebase', ()=>{ if(window.gdnDia) nuvemLimpa = window.gdnDia.novoEspaco({novoOp: opts.novoOp, ciclo: opts.ciclo, adotar: opts.adotar, motivo: opts.motivo}); });
   window.__GDN_PERSIST_OK = false;
@@ -1992,7 +2017,7 @@ function novaOperacao(auto, opts){
 /* ---------- nova versão da ferramenta aplicada: a operação é limpa depois do login (ver módulo do Firebase). F5 NÃO limpa: o dia fica salvo no Firebase. ---------- */
 const _GDN_FLAG_NOVODIA = (()=>{ try{ return !!sessionStorage.getItem('gdn_novodia_ok'); }catch(e){ return false; } })();   /* lido antes de o aviso do \"Novo dia\" consumir a marca */
 const _GDN_VEIO_ATUALIZACAO = /[?&]_v=\d+/.test(location.search);                                                         /* lido antes de a barra de endereço ser limpa */
-function limparAoAtualizarLigado(){ try{ return localStorage.getItem('limpar_ao_atualizar_v1') !== '0'; }catch(e){ return true; } }
+function limparAoAtualizarLigado(){ try{ return localStorage.getItem('limpar_ao_atualizar_v1') === '1'; }catch(e){ return false; } }   /* padrão DESLIGADO: com vários usuários, atualizar a versão não pode apagar a operação de todos */
 function limparAoAtualizarMudou(){ const c = document.getElementById('limparAoAtualizar'); try{ localStorage.setItem('limpar_ao_atualizar_v1', c && c.checked ? '1' : '0'); }catch(e){} }
 /* outra aba/janela desta ferramenta (mesmo navegador) rodou o "Novo dia": esta recarrega sem regravar nada antigo */
 window.addEventListener('storage', ev=>{
@@ -7507,7 +7532,7 @@ function pararSyncEquipe(){ if(eqUnsub){ eqUnsub(); eqUnsub = null; } eqPronto =
 
 /* ---------- Dia (operação em andamento) no Firestore: documentos gdn_docas/diaAtual e gdn_docas/dia_<op>_<parte>_<n|m> ---------- */
 const diaRef = doc(db, 'gdn_docas', 'diaAtual');
-const DIA_NOMES = ['estado','coleta','saida','painel','iscaArq'];
+const DIA_NOMES = ['estado','coleta','saida','painel','iscaArq','relentrega','produtividade','romaneio'];
 const dId = (op, nome, i) => 'dia_' + op + '_' + nome + '_' + i;
 let diaUnsub = null, diaTimer = null, diaDados = null, diaOcupado = false;
 /* "ciclo" = a data de Brasília (UTC-3) deslocada pela hora de encerramento: antes da hora ainda vale o ciclo do dia anterior */
@@ -7533,8 +7558,26 @@ async function diaGravar(op, nome, json){
   let antes = 0;
   try{ const m = await getDoc(doc(db, 'gdn_docas', dId(op, nome, 'm'))); if(m.exists()) antes = m.data().n || 0; }catch(e){}
   await Promise.all(Array.from({length:n}, (_, i) => setDoc(doc(db, 'gdn_docas', dId(op, nome, i)), {s: g.s.slice(i*ch, (i+1)*ch)})));
-  await setDoc(doc(db, 'gdn_docas', dId(op, nome, 'm')), {n, z:g.z, t:Date.now(), len:json.length, por:(auth.currentUser && auth.currentUser.email) || ''});
+  const t = Date.now();
+  await setDoc(doc(db, 'gdn_docas', dId(op, nome, 'm')), {n, z:g.z, t, len:json.length, por:(auth.currentUser && auth.currentUser.email) || ''});
   for(let i = n; i < antes; i++){ try{ await deleteDoc(doc(db, 'gdn_docas', dId(op, nome, i))); }catch(e){} }
+  return t;
+}
+/* TEMPO REAL: escuta o "cabeçalho" (documento _m) de cada módulo do dia; quando outro usuário grava, baixa e aplica aqui */
+let diaDadosUnsubs = [];
+function diaPararDados(){ diaDadosUnsubs.forEach(u=>{ try{ u(); }catch(e){} }); diaDadosUnsubs = []; }
+function diaEscutarDados(op){
+  diaPararDados();
+  DIA_NOMES.forEach(nome=>{
+    try{
+      diaDadosUnsubs.push(onSnapshot(doc(db, 'gdn_docas', dId(op, nome, 'm')), snap => {
+        if(snap.metadata.hasPendingWrites || !snap.exists()) return;     /* eco da gravação deste computador */
+        const t = snap.data().t;
+        if(t && t === gdnDia._tl[nome]) return;                          /* já temos esta versão */
+        gdnDia._remoto(nome);
+      }, err => console.warn('Firestore (tempo real '+nome+')', err)));
+    }catch(e){ console.warn('tempo real '+nome, e); }
+  });
 }
 async function diaLer(op, nome){
   const m = await getDoc(doc(db, 'gdn_docas', dId(op, nome, 'm'))); if(!m.exists()) return null;
@@ -7618,6 +7661,7 @@ async function diaIniciar(){
     await diaVerificarCiclo();
     if(window.__GDN_RESETANDO) return;
     await gdnDia.iniciar(d.op);
+    diaEscutarDados(d.op);
     diaEscutar();
     diaTimer = setInterval(diaVerificarCiclo, 60000);
     const el = document.getElementById('diaResetHora'); if(el && d.resetHora) el.value = d.resetHora;
@@ -7627,7 +7671,7 @@ async function diaIniciar(){
     gdnDia.status('⚠ Sem acesso ao Firebase para o dia ('+((e && (e.code||e.message))||e)+'). Os dados continuam só neste navegador. Confira as regras do Firestore para a coleção gdn_docas.', true);
   }finally{ diaOcupado = false; }
 }
-function pararDia(){ if(diaUnsub){ diaUnsub(); diaUnsub = null; } clearInterval(diaTimer); diaTimer = null; diaDados = null; gdnDia.parar(); }
+function pararDia(){ diaPararDados(); if(diaUnsub){ diaUnsub(); diaUnsub = null; } clearInterval(diaTimer); diaTimer = null; diaDados = null; gdnDia.parar(); }
 gdnDia.nuvem = {gravar:diaGravar, ler:diaLer, novoEspaco:diaNovoEspaco, setHora:diaSetHora};
 
 onAuthStateChanged(auth, (user) => {
@@ -10851,7 +10895,7 @@ document.addEventListener('DOMContentLoaded',function(){
 var LIN = ["FAST SHOP                                                                                                                        FL.00001", "GAN-{hora}                                                                                                                     {data}", "                                                          COMPROVANTE DE ENTREGA", "User: {user}                                                                                                                    EMP: 1                   ", "                                                          FILIAL CD CAJAMAR II                                       Romaneio N. : {rom}", "NF---- GUIA COD.PRODUTO--- DESCRICAO--------------------- EMB VOL DESEMBALADO -----------------PROTOCOLO DE ENTREGA----------------------                                                                                                                                                            ", "", "", "                                                                                                                                                            ", " ----------------------------------------------------------------------------------------------------------------------------------------", "                                                                                                                                                            ", " Total de Volumes neste Romaneio: {vol}            Total de NF(S):  {nfs}                Valor Total das NF(S): R$  {valor}", "              ", " ----------------------------------------------------------------------------------------------------------------------------------------        ", "  ", "                                                                                                                                                         ", "                                                                                                                                                            Emitente: FAST SHOP S.A. ROD. ANHANGUERA S/N KM 37,5 PARTE B8,CAJAMAR,SP-Tel.:-CNPJ:043.708.379/0108-30 IE:241.042.943.117                            ", "                                                                                                                                                            ", "TRANSPORTADORA: {transp}- VEICULO PLACA:{placa}- MOTORISTA: {mot} RG:{rg}", "                                                                                                                                                            ", "O motorista citado acima, Declara sob as penas da Lei, que recebeu o conteudo das Notas Fiscais acima, o correspondente conteudo para                      ", "  efetivo transporte contratado nesta data.                                                                                                               ", "                                                                                                                                                            ", " Sao Paulo;{data}                                                                                                                                        ", "                                                                                                                                                            ", "  ______________________________     ______________________________     ______________________________                                                      ", "   {mot}          Conferente 1: .                     Ajudante 1: .                                                               ", "                                                                                                                                                            ", "  ______________________________     ______________________________     ______________________________                                                      ", "         Conferente 2: .                    Conferente 3: .                     Ajudante 3: .              "];
 var KOV='gdn_rf_ov_v1', KUS='gdn_rf_user_v1', OV={}, OFF={}, SEL=null;
 try{ OV=JSON.parse(localStorage.getItem(KOV)||'{}')||{}; }catch(e){ OV={}; }
-function ov(){ try{ localStorage.setItem(KOV,JSON.stringify(OV)); }catch(e){} }
+function ov(){ try{ localStorage.setItem(KOV,JSON.stringify(OV)); }catch(e){} try{ if(window.gdnDia && !window.__GDN_RESETANDO) window.gdnDia.salvar('romaneio'); }catch(e){} }
 function nk(p){ return String(p==null?'':p).toUpperCase().replace(/[^A-Z0-9]/g,''); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
 function plc(p){ p=nk(p); return p.length===7 ? p.slice(0,3)+'-'+p.slice(3) : p; }          /* ARQ2875 -> ARQ-2875 */
@@ -10965,6 +11009,17 @@ window.rfSel=function(k){ SEL=k; rfRender(); };
 window.rfTog=function(k,on){ if(on) delete OFF[k]; else OFF[k]=true; };
 window.rfMarcar=function(on){ OFF={}; if(!on) modelo().forEach(function(m){ OFF[m.k]=true; }); rfRender(); };
 window.rfSet=function(k,c,v){ (OV[k]=OV[k]||{})[c]=String(v).trim(); ov(); rfRender(); };
+window.rfNovoDia=function(){
+  OV={}; OFF={}; SEL=null;
+  try{ localStorage.removeItem(KOV); }catch(e){}
+  ['rfIni','rfpCarga','rfpRom','rfpVol','rfpNfs','rfpVal'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; });   /* o User (KUS) é preferência e é mantido */
+  rfRender();
+};
+if(window.gdnDia) window.gdnDia.registrar('romaneio',{
+  get:function(){ return {ov:OV}; },
+  tem:function(){ return Object.keys(OV).length>0; },
+  set:function(p){ OV=(p&&p.ov)||{}; try{ localStorage.setItem(KOV,JSON.stringify(OV)); }catch(e){} rfRender(); }
+});
 window.rfLimparCampos=function(){ if(!confirm('Apagar os campos digitados nesta aba (Romaneio N., Volumes, NFs, Valor, Cód. transp.)?')) return; OV={}; ov(); rfRender(); };
 window.rfImprimir=function(){
   var L=modelo().filter(function(m){return !OFF[m.k];});
@@ -10974,6 +11029,39 @@ window.rfImprimir=function(){
   w.document.close(); w.focus(); setTimeout(function(){ try{ w.print(); }catch(e){} },400);
 };
 var _sw=window.switchTab; window.switchTab=function(tab){ _sw.apply(this,arguments); if(tab==='romaneiofack') window.rfRender(); };
+})();
+</script>
+<script>
+/* =========================================================
+   TEMPO REAL — Relação de Entrega (aba 7) e Produtividade (aba 9)
+   Passam a ser salvas no Firebase junto com o dia e replicadas para os outros usuários.
+   Não altera o funcionamento das abas: só observa quando os dados mudam e aplica o que chega.
+   Seleções/marcações na tela (linha selecionada, "imprimir") continuam individuais.
+   ========================================================= */
+(function(){
+  if(!window.gdnDia) return;
+  var salv = function(n){ try{ if(!window.__GDN_RESETANDO) window.gdnDia.salvar(n); }catch(e){} };
+
+  var _rr = window.renderRelEntrega;
+  window.renderRelEntrega = function(){ var r = _rr.apply(this, arguments); salv('relentrega'); return r; };
+  window.gdnDia.registrar('relentrega', {
+    get: function(){ return {rows:REL.rows, lista:REL.lista, arqs:REL.arqs}; },
+    tem: function(){ return !!((REL.rows||[]).length || REL.lista || (REL.arqs||[]).length); },
+    set: function(p){ REL.rows = p.rows||[]; REL.lista = p.lista||null; REL.arqs = p.arqs||[]; try{ _rr(); }catch(e){ console.error(e); } }
+  });
+
+  var _ps = window.prodSalvar;
+  window.prodSalvar = function(){ var r = _ps.apply(this, arguments); salv('produtividade'); return r; };
+  window.gdnDia.registrar('produtividade', {
+    get: function(){ return {rows:PROD.rows, files:PROD.files}; },
+    tem: function(){ return (PROD.rows||[]).length > 0; },
+    set: function(p){
+      PROD.rows = p.rows||[]; PROD.files = p.files||[];
+      try{ prodNomes(); }catch(e){}
+      try{ _ps(); }catch(e){}            /* mantém a cópia local (IndexedDB) igual à da nuvem, sem reenviar */
+      try{ renderProd(); }catch(e){ console.error(e); }
+    }
+  });
 })();
 </script>
 </body>
