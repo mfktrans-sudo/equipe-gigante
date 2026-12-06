@@ -7780,7 +7780,7 @@ window.gdnUploadPub = function(o){
     if(!auth.currentUser) return Promise.resolve();
     if(o.estado === 'carregando' && !o.forcar && Date.now() - upUlt < 1500) return Promise.resolve();    /* no máximo ~1 gravação por 1,5 s */
     upUlt = Date.now();
-    return setDoc(upRef, {cid:CID, email:auth.currentUser.email || '', id:window.__ULP_ID || '', estado:o.estado, n:o.n || 0, pct:o.pct || 0, etapa:o.etapa || '', tl:o.tl || 0, pulou:!!o.pulou, seq:++upSeq, t:serverTimestamp()})
+    return setDoc(upRef, {cid:CID, email:auth.currentUser.email || '', id:o.id || window.__ULP_ID || '', rot:o.rot || '', estado:o.estado, n:o.n || 0, pct:o.pct || 0, etapa:o.etapa || '', tl:o.tl || 0, pulou:!!o.pulou, seq:++upSeq, t:serverTimestamp()})
       .catch(e => console.warn('Upload (status)', e));
   }catch(e){ return Promise.resolve(); }
 };
@@ -7808,10 +7808,10 @@ function upOcultar(){ const el = document.getElementById('uploadRemoto'); if(el)
 const upNome = e => String(e || 'Outro usuário').split('@')[0];
 async function upFinalizar(d){
   clearTimeout(upStale);
-  upMostrar(upNome(d.email) + ' terminou de carregar', 100, 'Atualizando os dados neste computador…');
+  upMostrar(upNome(d.email) + ' terminou de carregar' + (d.rot ? ' — ' + d.rot : ''), 100, d.rot ? 'Concluído.' : 'Atualizando os dados neste computador…');
   const ate = Date.now() + 25000, g = window.gdnDia;
   while(d.tl && g && (g._tl.estado || 0) < d.tl && Date.now() < ate) await new Promise(r => setTimeout(r, 400));   /* espera os dados do dia chegarem */
-  upMostrar(upNome(d.email) + ' terminou de carregar', 100, 'Concluído.');
+  upMostrar(upNome(d.email) + ' terminou de carregar' + (d.rot ? ' — ' + d.rot : ''), 100, 'Concluído.');
   setTimeout(upOcultar, 700);
   if(d.pulou){ try{ window.switchTab('painel'); }catch(e){} }       /* igual a quem fez o carregamento: vai direto para a Lista de Carga */
 }
@@ -7822,7 +7822,7 @@ function upEscutar(){
     if(primeiro || !snap.exists() || snap.metadata.hasPendingWrites) return;      /* o que já estava gravado ao abrir a página é antigo */
     const d = snap.data(); if(d.cid === CID) return;                                /* fui eu que carreguei */
     if(d.estado === 'carregando'){
-      upMostrar(upNome(d.email) + ' está carregando ' + (d.n || '') + ' arquivo' + (d.n === 1 ? '' : 's') + '…', d.pct || 0, d.etapa || 'Lendo, identificando e consolidando.');
+      upMostrar(upNome(d.email) + ' está carregando ' + (d.n || '') + ' arquivo' + (d.n === 1 ? '' : 's') + (d.rot ? ' — ' + d.rot : '') + '…', d.pct || 0, d.etapa || 'Lendo, identificando e consolidando.');
       clearTimeout(upStale); upStale = setTimeout(upOcultar, 60000);                /* se o outro usuário travar/fechar, a animação some sozinha */
     }else if(d.estado === 'concluido'){
       if(upFeito === d.id + ':' + d.seq) return; upFeito = d.id + ':' + d.seq;
@@ -11393,5 +11393,108 @@ window.rfOfTexto={ montar:montar, texto:texto };   /* para conferência */
 })();
 
 </script>
+<script>
+/* =========================================================
+   AVISO EM TEMPO REAL DE QUALQUER ARQUIVO CARREGADO (todas as abas)
+   Usa o mesmo aviso do Upload: todos os usuários online veem a animação com o nome de quem está carregando, em qual aba, e o andamento.
+   Não muda o funcionamento de nenhum carregador: só "embrulha" cada um para anunciar início, andamento e fim.
+   O Upload & Consolidação (carregar tudo de uma vez) continua avisando pelo mecanismo que já existia.
+   ========================================================= */
+(function(){
+  'use strict';
+  var MIN_MS = 1800, TICK_MS = 1600, atual = null;
+
+  function lista(x){
+    try{
+      if(!x) return [];
+      if(x.nodeType) return Array.from(x.files || []);
+      if(x.target && x.target.files) return Array.from(x.target.files);
+      if(x.dataTransfer && x.dataTransfer.files) return Array.from(x.dataTransfer.files);
+      if(typeof x.length === 'number' && typeof x !== 'string') return Array.from(x);
+      if(x.name && typeof x.size === 'number') return [x];
+    }catch(e){}
+    return [];
+  }
+  function tab(chave, alt){
+    try{ var b = document.querySelector('.tab-btn[data-tab="' + chave + '"]'), t = b && (b.textContent || '').trim(); return t || alt; }
+    catch(e){ return alt; }
+  }
+  function uploadOcupado(){ try{ return !!UPLOAD_OCUPADO; }catch(e){ return false; } }   /* o Upload & Consolidação já avisa sozinho */
+  function travada(){ try{ return typeof window.gdnTravaAtiva === 'function' && !!window.gdnTravaAtiva(); }catch(e){ return false; } }   /* trava ativa: a ação é recusada, então não há o que avisar */
+  function pub(o){ try{ if(typeof window.gdnUploadPub === 'function') window.gdnUploadPub(o); }catch(e){} }
+
+  function estimado(a){ return Math.min(90, Math.round(90 * (1 - Math.exp(-(Date.now() - a.ini) / 8000)))); }
+  function andamento(){
+    var a = atual; if(!a || a.fechando) return;
+    var pct = null, etapa = a.etapa;
+    if(a.real){ try{ var r = a.real(); if(r){ pct = r.pct; if(r.etapa) etapa = r.etapa; } }catch(e){} }
+    if(pct == null) pct = estimado(a);
+    a.pct = Math.min(99, Math.max(a.pct, Math.round(pct)));     /* nunca volta para trás e só chega a 100% ao terminar */
+    pub({estado:'carregando', id:a.id, rot:a.rot, n:a.n, pct:a.pct, etapa:etapa, forcar:true});
+  }
+  function ini(rot, arqs, real){
+    var nomes = arqs.slice(0, 3).map(function(f){ return f.name; }).join(', ') + (arqs.length > 3 ? ' e mais ' + (arqs.length - 3) : '');
+    var a = {id:'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), rot:rot, n:arqs.length, ini:Date.now(), pct:0, etapa:nomes, real:real, fechando:false, timer:0};
+    atual = a;
+    pub({estado:'carregando', id:a.id, rot:rot, n:a.n, pct:0, etapa:nomes, forcar:true});
+    try{ a.timer = setInterval(andamento, TICK_MS); }catch(e){}
+    return a;
+  }
+  function fim(a){
+    a.fechando = true;
+    setTimeout(function(){          /* a animação fica no mínimo ~2 s no ar, mesmo para leituras muito rápidas */
+      clearInterval(a.timer);
+      if(atual && atual !== a) return;   /* já começou outro carregamento: ele assume o aviso */
+      pub({estado:'concluido', id:a.id, rot:a.rot, n:a.n, pct:100, forcar:true});
+      atual = null;
+    }, Math.max(0, MIN_MS - (Date.now() - a.ini)));
+  }
+  function embrulhar(nome, rotulo, real){
+    var orig = window[nome];
+    if(typeof orig !== 'function' || orig.__avisoRT) return;
+    var w = function(){
+      var a = null;
+      try{
+        if(!(atual && !atual.fechando) && !uploadOcupado() && !travada()){
+          var arqs = lista(arguments[0]);
+          if(arqs.length) a = ini(rotulo.apply(null, arguments), arqs, real);
+        }
+      }catch(e){ a = null; }
+      var r;
+      try{ r = orig.apply(this, arguments); }
+      catch(e){ if(a) fim(a); throw e; }
+      if(a){
+        if(r && typeof r.then === 'function') r.then(function(){ fim(a); }, function(){ fim(a); });
+        else fim(a);
+      }
+      return r;
+    };
+    w.__avisoRT = true;
+    window[nome] = w;
+  }
+
+  var CFG = 'Configurações · ';
+  var realRel = function(){ try{ if(_RLD && _RLD.n) return {pct:_RLD.pct, etapa:_RLD.etapa}; }catch(e){} return null; };   /* andamento verdadeiro da Relação de Entrega */
+  [
+    ['relArquivos',            function(){ return tab('relentrega', '7 · Relação de Entrega'); }, realRel],
+    ['handleFiles',            function(l, tipo){ return tab('upload', 'Upload & Consolidação') + (tipo ? ' · ' + tipo : ''); }],
+    ['cadastroUploadArquivo',  function(){ return CFG + 'Cadastro Placa → Transportadora'; }],
+    ['ffArquivos',             function(){ return tab('folhas', '5 · Entrada de Veículos CD'); }],
+    ['ffAssinTrocar',          function(){ return tab('folhas', '5 · Entrada de Veículos CD') + ' · assinatura'; }],
+    ['iscaArquivos',           function(){ return tab('iscas', '4 · Iscas'); }],
+    ['csFiles',                function(){ return tab('saida', '6 · Saída de Veículos CD'); }],
+    ['csRegImportar',          function(){ return tab('saida', '6 · Saída de Veículos CD'); }],
+    ['kcFiles',                function(){ return tab('kitcoletas', '3 · Coleta'); }],
+    ['prodAdd',                function(){ return tab('produtividade', '9 · Produtividade'); }],
+    ['pdFiles',                function(){ return tab('paineldiario', '10 · PAINEL DIARIO'); }],
+    ['rzInpArq',               function(){ return CFG + 'Prioridade por rodízio'; }],
+    ['rzDropArq',              function(){ return CFG + 'Prioridade por rodízio'; }],
+    ['prInpArq',               function(){ return CFG + 'Prioridade por região'; }],
+    ['prDropArq',              function(){ return CFG + 'Prioridade por região'; }],
+    ['bkRestaurarArquivos',    function(){ return CFG + 'Restaurar backup'; }]
+  ].forEach(function(d){ try{ embrulhar(d[0], d[1], d[2]); }catch(e){ console.warn('Aviso em tempo real (' + d[0] + ')', e); } });
+})();
+</script>
+
 </body>
 </html>
