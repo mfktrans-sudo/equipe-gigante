@@ -581,6 +581,7 @@
   <div class="top-actions">
     <span id="opDataBadge" class="op-badge" style="display:none"></span>
     <button class="small danger btn-novo-dia" onclick="novaOperacao()" title="Apaga os dados do dia em todas as abas (mantém Configurações, Cadastro de Placas e a equipe da Produtividade)">Novo dia / limpar operação</button>
+    <span id="onlineBadge" class="op-badge" style="display:none;cursor:pointer" onclick="switchTab('parametros')" title="Usuários online agora (detalhes em Configurações)">🟢 <b id="onlineN">0</b> online</span>
     <span class="user-chip">
       <span class="who" id="userEmail">—</span>
       <button class="small ghost" onclick="fazerLogout()">Sair</button>
@@ -619,6 +620,11 @@
 <!-- ================= TAB 1: PARAMETROS ================= -->
 <div class="view active" id="view-parametros">
 
+  <div class="panel" id="presPanel">
+    <div class="panel-head"><div><h2>Usuários conectados</h2>
+      <div class="desc">Quem está com a ferramenta aberta agora. A lista atualiza sozinha; sai da lista quem fechar a página ou ficar 2 minutos sem sinal.</div></div></div>
+    <div id="presPainel" style="font-size:13px;">Conectando…</div>
+  </div>
   <div class="desc" id="paramNuvem" style="max-width:none;margin-bottom:8px;">☁ Parâmetros (unidades, docas indisponíveis, transportadoras, filiais, abas visíveis) são salvos no Firebase e não são apagados pelo “Novo dia”.</div>
   <div class="panel">
     <div class="panel-head">
@@ -2790,7 +2796,9 @@ function uploadLoaderMostrar(n){
   const t = document.getElementById('uploadLoaderTxt'); if(t) t.textContent = 'Carregando '+n+' arquivo'+(n===1?'':'s')+'…';
   el.classList.add('on');
   _ULP = {ini: Date.now(), pct: 0};
+  window.__ULP_ID = 'u' + Date.now(); window.__ULP_N = n; window.__ULP_PULOU = false;
   uploadLoaderProgresso(0, 'Lendo os arquivos…');
+  try{ if(window.gdnUploadPub) window.gdnUploadPub({estado:'carregando', n:n, pct:0, etapa:'Lendo os arquivos…', forcar:true}); }catch(e){}   /* os outros usuários veem a animação */
 }
 let _ULP = {ini:0, pct:0};
 const _ulTick = ()=> new Promise(r=>{ setTimeout(r,200); try{ requestAnimationFrame(()=>setTimeout(r,0)); }catch(e){ setTimeout(r,0); } });   /* o limite de 200 ms evita o envio parar com a janela em segundo plano */
@@ -2809,6 +2817,7 @@ function uploadLoaderProgresso(pct, etapa){
     if(pct>=10 && pct<100 && dec>=2){ const rest = Math.max(1, Math.round(dec*(100-pct)/pct)); eta = ' · faltam cerca de '+(rest>=60 ? Math.floor(rest/60)+' min '+(rest%60)+' s' : rest+' s'); }
     sub.textContent = (pct>=100 ? 'Concluído.' : (_ULP.etapa||'')) + eta;
   }
+  try{ if(UPLOAD_OCUPADO && window.gdnUploadPub) window.gdnUploadPub({estado:'carregando', n:window.__ULP_N, pct:pct, etapa:_ULP.etapa||''}); }catch(e){}
 }
 function uploadLoaderOcultar(){ const el = document.getElementById('uploadLoader'); if(el) el.classList.remove('on'); }
 async function handleFilesAuto(fileList){
@@ -2820,7 +2829,7 @@ async function handleFilesAuto(fileList){
   try{ await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,30))); }catch(e){}   /* deixa a animação aparecer antes da leitura pesada */
   try{ const extras = await _handleFilesAutoInterno(arquivos); await fluxoAposEnvio(extras); }
   catch(err){ console.error(err); toast('Erro ao carregar os arquivos: '+(err&&err.message?err.message:err), 'err'); }
-  finally{ UPLOAD_OCUPADO = false; uploadLoaderProgresso(100); setTimeout(()=>{ if(!UPLOAD_OCUPADO) uploadLoaderOcultar(); }, 500); try{ renderFluxo(); }catch(e){} }
+  finally{ UPLOAD_OCUPADO = false; uploadLoaderProgresso(100); setTimeout(()=>{ if(!UPLOAD_OCUPADO) uploadLoaderOcultar(); }, 500); try{ renderFluxo(); }catch(e){} try{ if(window.gdnUploadFim) window.gdnUploadFim({pulou: !!window.__ULP_PULOU}); }catch(e){} }
 }
 async function _handleFilesAutoInterno(arquivos){
   const itens = [];
@@ -2982,7 +2991,7 @@ async function fluxoAposEnvio(extras){
   uploadLoaderProgresso(78, 'Enviando os arquivos de apoio às abas…');
   await despacharExtras(extras);
   // terminado o envio e a consolidação, segue para o 1º passo: aba 1 · Lista de Carga
-  if(consolidou && (STATE.alocacao||[]).length){ try{ switchTab('painel'); }catch(e){} }
+  if(consolidou && (STATE.alocacao||[]).length){ try{ switchTab('painel'); }catch(e){} window.__ULP_PULOU = true; }
   renderFluxo();
 }
 
@@ -7226,7 +7235,7 @@ import {
   signOut,
   onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, setDoc, getDoc, deleteDoc, onSnapshot, serverTimestamp }
+import { getFirestore, doc, setDoc, getDoc, deleteDoc, onSnapshot, serverTimestamp, deleteField }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -7323,6 +7332,7 @@ async function redefinirSenha(){
 
 async function sair(){
   if(confirm('Sair da conta? Os dados da operação continuam salvos neste navegador.')){
+    try{ await Promise.race([window.gdnPresencaSair ? window.gdnPresencaSair() : null, new Promise(r=>setTimeout(r,1500))]); }catch(e){}
     await signOut(auth);
   }
 }
@@ -7684,6 +7694,128 @@ async function diaIniciar(){
 function pararDia(){ diaPararDados(); if(diaUnsub){ diaUnsub(); diaUnsub = null; } clearInterval(diaTimer); diaTimer = null; diaDados = null; gdnDia.parar(); }
 gdnDia.nuvem = {gravar:diaGravar, ler:diaLer, novoEspaco:diaNovoEspaco, setHora:diaSetHora};
 
+/* =========================================================
+   PRESENÇA (usuários online) + AVISO DE UPLOAD EM ANDAMENTO (todos veem a animação e vão para a Lista de Carga ao final)
+   Documentos gdn_docas/presenca (um sinal a cada 30 s por aba aberta) e gdn_docas/uploadStatus. Só lê/grava esses dois documentos.
+   ========================================================= */
+const presRef = doc(db, 'gdn_docas', 'presenca');
+const upRef = doc(db, 'gdn_docas', 'uploadStatus');
+const CID = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);   /* identifica esta aba do navegador */
+const PRES_JANELA = 120000, PRES_BATIDA = 30000;
+let presUnsub = null, presTimer = null, presUser = null, presLista = [], presVelhos = [], presErro = '', presUltClique = 0;
+const presEsc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function presAba(){ const b = document.querySelector('.tab-btn.active'); return b ? (b.textContent || '').trim().slice(0, 40) : ''; }
+async function presBater(){
+  if(!presUser) return;
+  const u = {}; u[CID] = {email: presUser.email || '', aba: presAba(), t: serverTimestamp()};
+  presVelhos.forEach(k => { if(k !== CID) u[k] = deleteField(); });      /* limpa abas que fecharam sem avisar */
+  try{ await setDoc(presRef, {u}, {merge:true}); if(presErro){ presErro = ''; presRender(); } }
+  catch(e){ presErro = e.code || e.message; console.warn('Presença (gravar)', e); presRender(); }
+}
+function presLer(snap){
+  const u = (snap.exists() && snap.data().u) || {}, ks = Object.keys(u);
+  const ms = k => { const t = u[k] && u[k].t; return t && t.toMillis ? t.toMillis() : 0; };
+  let ref = 0; ks.forEach(k => { if(ms(k) > ref) ref = ms(k); });          /* referência = sinal mais recente do próprio banco (não depende do relógio deste computador) */
+  const on = [], velhos = [];
+  ks.forEach(k => {
+    const e = u[k] || {}, t = ms(k);
+    if((!t && k === CID) || (t && ref - t <= PRES_JANELA)) on.push({cid:k, email:e.email || '?', aba:e.aba || '', eu:k === CID});
+    else if(t && ref - t > 600000) velhos.push(k);
+  });
+  const m = {};
+  on.forEach(e => { const x = m[e.email] || (m[e.email] = {email:e.email, abas:[], n:0, eu:false}); x.n++; if(e.aba && x.abas.indexOf(e.aba) < 0) x.abas.push(e.aba); if(e.eu) x.eu = true; });
+  presLista = Object.keys(m).map(k => m[k]).sort((a, b) => (b.eu - a.eu) || a.email.localeCompare(b.email));
+  presVelhos = velhos; presErro = ''; presRender();
+}
+function presRender(){
+  const b = document.getElementById('onlineBadge'), n = document.getElementById('onlineN');
+  if(b){ b.style.display = presUser ? 'inline-flex' : 'none'; b.title = (presLista.length ? presLista.map(x => x.email).join('\n') : 'Ninguém online') + '\n(detalhes em Configurações)'; }
+  if(n) n.textContent = String(presLista.length);
+  const el = document.getElementById('presPainel'); if(!el) return;
+  if(presErro){ el.innerHTML = '<span style="color:var(--red,#c0392b)">⚠ Não consegui acessar a lista de usuários online (' + presEsc(presErro) + '). Confira as regras do Firestore para gdn_docas/presenca.</span>'; return; }
+  if(!presLista.length){ el.textContent = 'Ninguém online no momento.'; return; }
+  el.innerHTML = '<div style="margin-bottom:6px;color:var(--text-2)"><b style="color:var(--text-0)">' + presLista.length + '</b> usuário' + (presLista.length === 1 ? '' : 's') + ' online</div>'
+    + presLista.map(x => '<div style="display:flex;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)"><span style="color:#22c55e">●</span><b>' + presEsc(x.email) + '</b>'
+      + (x.eu ? ' <span class="badge ok">você</span>' : '') + (x.n > 1 ? ' <span style="color:var(--text-2)">(' + x.n + ' abas do navegador)</span>' : '')
+      + (x.abas.length ? '<span style="color:var(--text-2);margin-left:auto">' + presEsc(x.abas.join(' · ')) + '</span>' : '') + '</div>').join('');
+}
+function presVis(){ if(!document.hidden) presBater(); }
+function presSair(){ if(presUser){ try{ const u = {}; u[CID] = deleteField(); return setDoc(presRef, {u}, {merge:true}).catch(()=>{}); }catch(e){} } }
+function presClique(ev){ if(ev.target && ev.target.closest && ev.target.closest('.tab-btn,.subtab-btn') && Date.now() - presUltClique > 5000){ presUltClique = Date.now(); setTimeout(presBater, 400); } }
+function iniciarPresenca(user){
+  presUser = user; if(presUnsub) return;
+  presBater(); presRender();
+  presUnsub = onSnapshot(presRef, presLer, err => { presErro = err.code || err.message; console.warn('Presença (ler)', err); presRender(); });
+  presTimer = setInterval(presBater, PRES_BATIDA);
+  document.addEventListener('visibilitychange', presVis); window.addEventListener('pagehide', presSair); document.addEventListener('click', presClique);
+  upEscutar();
+}
+function pararPresenca(){
+  if(presUnsub){ presUnsub(); presUnsub = null; } clearInterval(presTimer); presTimer = null;
+  document.removeEventListener('visibilitychange', presVis); window.removeEventListener('pagehide', presSair); document.removeEventListener('click', presClique);
+  presUser = null; presLista = []; presRender(); upParar();
+}
+window.gdnPresencaSair = presSair;
+
+/* ---------- upload em andamento: quem carrega publica o andamento; os demais veem a animação e, no fim, vão para a Lista de Carga ---------- */
+let upSeq = 0, upUlt = 0, upUnsub = null, upPrimeiro = true, upStale = null, upFeito = '';
+window.gdnUploadPub = function(o){
+  try{
+    if(!auth.currentUser) return Promise.resolve();
+    if(o.estado === 'carregando' && !o.forcar && Date.now() - upUlt < 1500) return Promise.resolve();    /* no máximo ~1 gravação por 1,5 s */
+    upUlt = Date.now();
+    return setDoc(upRef, {cid:CID, email:auth.currentUser.email || '', id:window.__ULP_ID || '', estado:o.estado, n:o.n || 0, pct:o.pct || 0, etapa:o.etapa || '', tl:o.tl || 0, pulou:!!o.pulou, seq:++upSeq, t:serverTimestamp()})
+      .catch(e => console.warn('Upload (status)', e));
+  }catch(e){ return Promise.resolve(); }
+};
+/* fim do upload: garante que os dados já estão no Firebase antes de avisar os outros (eles baixam e só então pulam para a Lista de Carga) */
+window.gdnUploadFim = async function(o){
+  try{
+    const g = window.gdnDia;
+    if(g && g.pronto && g.mods && g.mods.estado){ try{ g.salvar('estado'); clearTimeout(g._t.estado); await g._enviar('estado'); }catch(e){} }
+    await window.gdnUploadPub({estado:'concluido', tl:(g && g._tl && g._tl.estado) || 0, pulou:!!(o && o.pulou), forcar:true});
+  }catch(e){}
+};
+function upEl(){
+  let el = document.getElementById('uploadRemoto'); if(el) return el;
+  el = document.createElement('div'); el.id = 'uploadRemoto'; el.className = 'ul-loader rl-novo'; el.setAttribute('role', 'status');
+  el.style.cssText = 'position:fixed;top:78px;left:50%;transform:translateX(-50%);z-index:9998;width:min(560px,92vw);margin:0;box-shadow:0 10px 40px rgba(0,0,0,.5);';
+  el.innerHTML = '<div class="ul-spin"></div><div class="rl-orb"><i class="a"></i><i class="b"></i><i class="c"></i></div><div class="ul-body"><div class="ul-txt"><span class="urt"></span><span class="ul-pct urp">0%</span></div><div class="ul-sub urs"></div><div class="ul-bar"><div class="ul-fill urf"></div></div></div>';
+  document.body.appendChild(el); return el;
+}
+function upMostrar(txt, pct, sub){
+  const el = upEl(); el.classList.add('on');
+  el.querySelector('.urt').textContent = txt; el.querySelector('.urp').textContent = Math.round(pct) + '%';
+  el.querySelector('.urs').textContent = sub || ''; el.querySelector('.urf').style.width = Math.max(0, Math.min(100, pct)) + '%';
+}
+function upOcultar(){ const el = document.getElementById('uploadRemoto'); if(el) el.classList.remove('on'); clearTimeout(upStale); }
+const upNome = e => String(e || 'Outro usuário').split('@')[0];
+async function upFinalizar(d){
+  clearTimeout(upStale);
+  upMostrar(upNome(d.email) + ' terminou de carregar', 100, 'Atualizando os dados neste computador…');
+  const ate = Date.now() + 25000, g = window.gdnDia;
+  while(d.tl && g && (g._tl.estado || 0) < d.tl && Date.now() < ate) await new Promise(r => setTimeout(r, 400));   /* espera os dados do dia chegarem */
+  upMostrar(upNome(d.email) + ' terminou de carregar', 100, 'Concluído.');
+  setTimeout(upOcultar, 700);
+  if(d.pulou){ try{ window.switchTab('painel'); }catch(e){} }       /* igual a quem fez o carregamento: vai direto para a Lista de Carga */
+}
+function upEscutar(){
+  if(upUnsub) return; upPrimeiro = true;
+  upUnsub = onSnapshot(upRef, snap => {
+    const primeiro = upPrimeiro; upPrimeiro = false;
+    if(primeiro || !snap.exists() || snap.metadata.hasPendingWrites) return;      /* o que já estava gravado ao abrir a página é antigo */
+    const d = snap.data(); if(d.cid === CID) return;                                /* fui eu que carreguei */
+    if(d.estado === 'carregando'){
+      upMostrar(upNome(d.email) + ' está carregando ' + (d.n || '') + ' arquivo' + (d.n === 1 ? '' : 's') + '…', d.pct || 0, d.etapa || 'Lendo, identificando e consolidando.');
+      clearTimeout(upStale); upStale = setTimeout(upOcultar, 60000);                /* se o outro usuário travar/fechar, a animação some sozinha */
+    }else if(d.estado === 'concluido'){
+      if(upFeito === d.id + ':' + d.seq) return; upFeito = d.id + ':' + d.seq;
+      upFinalizar(d);
+    }
+  }, err => console.warn('Upload (ler status)', err));
+}
+function upParar(){ if(upUnsub){ upUnsub(); upUnsub = null; } upOcultar(); }
+
 onAuthStateChanged(auth, (user) => {
   splash.hidden = true;
   elPass.value = '';
@@ -7698,8 +7830,10 @@ onAuthStateChanged(auth, (user) => {
     iniciarSyncParam();
     iniciarSyncEquipe();
     diaIniciar();
+    iniciarPresenca(user);
   }else{
     elWho.textContent = '—';
+    pararPresenca();
     pararSyncCadastro();
     pararDia();
     sairDaFerramenta();
