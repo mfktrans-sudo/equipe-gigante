@@ -10623,7 +10623,9 @@ function prodExcel(){
       return (g('hour')%24)*3600+g('minute')*60+g('second');
     }catch(e){ const d=new Date(); return d.getHours()*3600+d.getMinutes()*60+d.getSeconds(); }
   }
-  function ehAdmin(){ const el=document.getElementById('userEmail'); return !!el && (el.textContent||'').trim().toLowerCase()===ADMIN; }
+  function ehAdmin(){ const el=document.getElementById('userEmail'); if(!el) return false; const m=(el.textContent||'').trim().toLowerCase(); if(!m) return false; if(m===ADMIN) return true;
+    /* administradores cadastrados em Configurações › Administradores também têm acesso total */
+    try{ const L=(STATE.config&&STATE.config.valAdmins)||[]; return Array.isArray(L) && L.some(function(a){ return a && String(a.email||'').trim().toLowerCase()===m; }); }catch(e){ return false; } }
   function rodada(){ return !!(STATE && ((STATE.cargas&&STATE.cargas.length)||(STATE.alocacao&&STATE.alocacao.length))); }
   function janela(){
     const c=cfg(), i=mins(c.ini), f=mins(c.fim), now=agoraSeg();
