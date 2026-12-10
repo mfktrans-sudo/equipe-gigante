@@ -603,8 +603,8 @@
   <button class="tab-btn" data-tab="relentrega" onclick="switchTab('relentrega')">7 · Relação de Entrega</button>
   <button class="tab-btn" data-tab="ondasfora" onclick="switchTab('ondasfora')">8 · Ondas Fora da doca</button>
   <button class="tab-btn" data-tab="produtividade" onclick="switchTab('produtividade')">9 · Produtividade</button>
-  <button class="tab-btn" data-tab="paineldiario" onclick="switchTab('paineldiario')">10 · PAINEL DIARIO</button>
-  <button class="tab-btn" data-tab="romaneiofack" onclick="switchTab('romaneiofack')">11 · ROMANEIO FAKE</button>
+  <button class="tab-btn" data-tab="paineldiario" onclick="switchTab('paineldiario')">10 · Painel Diário</button>
+  <button class="tab-btn" data-tab="romaneiofack" onclick="switchTab('romaneiofack')">11 · Romaneio Fake</button>
   <span class="tab-sep" aria-hidden="true"></span>
   <button class="tab-btn active" data-tab="config" onclick="switchTab('config')">Configurações</button>
 </div>
@@ -1337,6 +1337,7 @@
         <label style="font-size:12px;">User <input id="rfUser" style="width:90px" onchange="rfUserSalvar()"></label>
         <label style="font-size:12px;">1º Romaneio N. <input id="rfIni" type="number" style="width:110px" placeholder="ex.: 1078612" onchange="rfIniMudou()"></label>
         <button class="small" onclick="rfMarcar(true)">Marcar todas</button><button class="small" onclick="rfMarcar(false)">Desmarcar</button>
+        <button class="small" style="padding:12px 26px;font-size:15px;font-weight:800;letter-spacing:.04em;border-color:var(--amber);color:var(--amber)" onclick="rfAltAbrir()" title="Troca de placa / motorista / transportadora pedida pela frota, mantendo romaneio, volumes e NFs já feitos">ALTERAÇÃO</button>
         <button class="small danger" style="padding:12px 40px;font-size:16px;font-weight:700;min-width:210px;text-align:center" onclick="rfLimparCampos()">Limpar digitados</button>
       </div>
     </div>
@@ -1551,7 +1552,7 @@
   <div class="panel">
     <div class="panel-head"><div><h2>Administradores</h2>
       <div class="desc">Só administradores podem aceitar um arquivo como novo padrão do validador de arquivos. O administrador é identificado pelo e-mail do login no Firebase: cadastre aqui o e-mail de cada um (o mesmo e-mail que ele usa para entrar na ferramenta). Não há senha separada.</div></div></div>
-    <div id="admBody"></div>
+    <div id="admBody"></div><div id="n1Body" style="margin-top:22px"></div>
   </div>
 </div>
 
@@ -10659,7 +10660,7 @@ function prodExcel(){
    +'bkRestaurarArquivos novaOperacao abasMarcarTodas abasRestaurarPadrao setAbaVisivel').split(/\s+/);
   LISTA.forEach(function(n){
     const f=window[n]; if(typeof f!=='function') return;
-    window[n]=function(){ if(travada()){ avisar(); refresh(); return false; } return f.apply(this,arguments); };
+    window[n]=function(){ if(travada() && !(n==='relArquivos' && window.ehNivel1 && window.ehNivel1())){ avisar(); refresh(); return false; } return f.apply(this,arguments); };
   });
   /* opções de alocação (checkboxes com saveState direto no HTML) */
   document.addEventListener('change', function(ev){
@@ -11137,15 +11138,16 @@ function modelo(){
   var ini=parseInt((document.getElementById('rfIni')||{}).value,10);
   return itens.map(function(it,i){
     var a=it.a, k=nk(a.placa), p=fm[k]||{}, o=OV[k]||{}, t=ts[k]||{vol:0,nf:0};
+    var alt=!!o.alt_placa; if(alt) p={mot:o.alt_mot||'',rg:o.alt_rg||'',transp:o.alt_transp||'',cpf:o.alt_cpf||''};   /* ALTERAÇÃO: placa/motorista/transportadora trocados pela frota */
     var pres=(a.pres||[]).filter(function(x){return rfFilMatch(x.filial);}).map(function(x){return x.preRomaneio;}).filter(Boolean);
     if(!pres.length && !(FIL && (a.pres||[]).length)){ try{ pres=(tsInfoPlaca(a.placa).presOutros)||[]; }catch(e){} }
     var nNF=rel[placaKey(a.placa)] ? Object.keys(rel[placaKey(a.placa)]).length : t.nf;
     var doca=''; try{ var d=pDoca(a); if(d!=null&&d!==''&&!it.pend) doca=d+(a.onda?' - '+a.onda:''); }catch(e){}
-    var transp=(p.transp||a.transportadora||'');
+    var transp=alt?(p.transp||''):(p.transp||a.transportadora||'');
     var isca=temIsca(a.placa), vb=(o.volBase!=null&&o.volBase!=='')?String(o.volBase):'', volFin;
     if(vb!=='') volFin=num(vb)+(isca?1:0); else if(o.vol!=null&&o.vol!=='') volFin=o.vol; else volFin=t.vol||'';
-    return { k:k, n:it.n, placa:plc(a.placa), pre:pres.join('/'), doca:doca, mot:(p.mot||''), rg:(p.rg||''), transpNome:transp,
-      cod:o.cod||(window.rfCodAuto?window.rfCodAuto(a.placa,p):''), rom:o.rom!=null&&o.rom!==''?o.rom:(isNaN(ini)?'':String(ini+i)),
+    return { k:k, n:it.n, placa:plc(alt?o.alt_placa:a.placa), alt:alt, placaOrig:plc(a.placa), pre:pres.join('/'), doca:doca, mot:(p.mot||''), rg:(p.rg||''), transpNome:transp,
+      cod:o.cod||(window.rfCodAuto?window.rfCodAuto(alt?o.alt_placa:a.placa,p):''), rom:o.rom!=null&&o.rom!==''?o.rom:(isNaN(ini)?'':String(ini+i)),
       vol:volFin, volBase:vb, isca:isca, nfs:o.nfs!=null&&o.nfs!==''?o.nfs:(nNF||(FIL&&rel[placaKey(a.placa)]?0:'')), valor:o.valor||'', dest:o.of_dest||'', lacre:o.of_lacre||'' };
   });
 }
@@ -11185,7 +11187,7 @@ window.rfRender=function(){
   var sel=L.filter(function(m){return m.k===SEL;})[0]||{k:null,n:'',placa:'',pre:'',doca:'',mot:'',rg:'',transpNome:'',cod:'',rom:'',vol:'',nfs:'',valor:''};   /* sem carga informada no painel: folha em branco */
   var inp=function(m,c,w,ph){ return '<input value="'+esc(m[c])+'" style="width:'+w+'px" '+(ph?'placeholder="'+ph+'" ':'')+'onclick="event.stopPropagation()" onchange="rfSet(\''+m.k+'\',\''+c+'\',this.value)">'; };
   var h='<div class="table-wrap" style="max-height:340px;overflow-y:auto;margin-bottom:14px;"><table><thead><tr><th>Imprimir</th><th>Carga</th><th>Placa</th><th>Doca - onda</th><th>PRÉ</th><th>Transportadora</th><th>Motorista</th><th>RG</th><th>Cód. transp.</th><th>Romaneio N.</th><th>Volumes (digitar)</th><th>Vol. na folha</th><th>NFs</th><th>Valor NFs (R$)</th></tr></thead><tbody>'
-   + L.map(function(m){ return '<tr onclick="rfSel(\''+m.k+'\')" style="cursor:pointer;'+(m.k===sel.k?'background:var(--bg-3);':'')+'"><td onclick="event.stopPropagation()"><input type="checkbox" '+(OFF[m.k]?'':'checked')+' onchange="rfTog(\''+m.k+'\',this.checked)"></td><td>'+esc(m.n)+'</td><td><b>'+esc(m.placa)+'</b></td><td>'+esc(m.doca)+'</td><td>'+esc(m.pre)+'</td><td>'+esc(m.transpNome)+'</td><td>'+esc(m.mot)+'</td><td>'+esc(m.rg)+'</td><td>'+inp(m,'cod',80,'T000000')+'</td><td>'+inp(m,'rom',90)+'</td><td>'+inp(m,'volBase',60)+'</td><td>'+esc(fmtVol(num(m.vol)))+(m.isca?' <span class="badge alert" title="Placa com isca: +1 volume">isca</span>':'')+'</td><td>'+inp(m,'nfs',50)+'</td><td>'+inp(m,'valor',100,'0,00')+'</td></tr>'; }).join('')
+   + L.map(function(m){ return '<tr onclick="rfSel(\''+m.k+'\')" style="cursor:pointer;'+(m.k===sel.k?'background:var(--bg-3);':'')+'"><td onclick="event.stopPropagation()"><input type="checkbox" '+(OFF[m.k]?'':'checked')+' onchange="rfTog(\''+m.k+'\',this.checked)"></td><td>'+esc(m.n)+'</td><td><b>'+esc(m.placa)+'</b>'+(m.alt?' <span class="badge alert" title="Placa/motorista alterados (placa original '+esc(m.placaOrig)+')">alt.</span>':'')+'</td><td>'+esc(m.doca)+'</td><td>'+esc(m.pre)+'</td><td>'+esc(m.transpNome)+'</td><td>'+esc(m.mot)+'</td><td>'+esc(m.rg)+'</td><td>'+inp(m,'cod',80,'T000000')+'</td><td>'+inp(m,'rom',90)+'</td><td>'+inp(m,'volBase',60)+'</td><td>'+esc(fmtVol(num(m.vol)))+(m.isca?' <span class="badge alert" title="Placa com isca: +1 volume">isca</span>':'')+'</td><td>'+inp(m,'nfs',50)+'</td><td>'+inp(m,'valor',100,'0,00')+'</td></tr>'; }).join('')
    + '</tbody></table></div>';
   var hp='<div class="desc" style="margin-bottom:6px;">Pré-visualização da carga selecionada (clique numa linha da tabela abaixo ou digite o nº da carga no painel):</div>'
    + '<div style="overflow:auto;background:#3a4560;border:1px solid var(--line);border-radius:8px;padding:14px;"><style>'+CSS+'.rf-pg{margin:0 auto;box-shadow:0 4px 24px rgba(0,0,0,.4)}</style>'+folhaHtml(sel)+'</div>';
@@ -11196,7 +11198,7 @@ function rfpAtualiza(L){
   var set=function(id,v){ var e=document.getElementById(id); if(e && document.activeElement!==e) e.value=v; };
   set('rfpCarga', m?m.n:''); set('rfpRom', m?m.rom:''); set('rfpVol', m?m.volBase:''); set('rfpNfs', m?m.nfs:''); set('rfpVal', m?m.valor:'');
   var inf=document.getElementById('rfpInfo'); if(!inf) return;
-  inf.innerHTML = m ? '<b>'+esc(m.placa)+'</b> · '+esc(m.transpNome)+' · '+esc(m.mot)+' · RG '+esc(m.rg)+' · PRÉ '+esc(m.pre)+(FIL&&!m.pre?' <b>(sem PRÉ desta filial nesta carga)</b>':'')+' · Doca '+esc(m.doca)
+  inf.innerHTML = m ? '<b>'+esc(m.placa)+'</b>'+(m.alt?' <i>(alterada · era '+esc(m.placaOrig)+')</i>':'')+' · '+esc(m.transpNome)+' · '+esc(m.mot)+' · RG '+esc(m.rg)+' · PRÉ '+esc(m.pre)+(FIL&&!m.pre?' <b>(sem PRÉ desta filial nesta carga)</b>':'')+' · Doca '+esc(m.doca)
      +' — Volumes na folha: <b>'+esc(fmtVol(num(m.vol)))+'</b>'+(m.isca?(m.volBase!==''?' (digitado '+esc(m.volBase)+' + 1 da isca)':' · placa com isca'):'')
      +(String(m.valor)===''?' · <b>valor em branco: sai faixa preta</b>':'')
      : 'Digite o número da carga para preencher.';
@@ -11238,6 +11240,96 @@ window.rfSel=function(k){ SEL=k; selSync(); rfRender(); };
 window.rfTog=function(k,on){ if(on) delete OFF[k]; else OFF[k]=true; };
 window.rfMarcar=function(on){ OFF={}; if(!on) modelo().forEach(function(m){ OFF[m.k]=true; }); rfRender(); };
 window.rfSet=function(k,c,v){ (OV[k]=OV[k]||{})[c]=String(v).trim(); ov(); rfRender(); };
+
+/* ---------- ALTERAÇÃO: troca de placa / motorista / transportadora pedida pela frota ----------
+   A carga continua a mesma (a chave interna segue a placa original): romaneio, volumes, NFs, valor, PRÉ e doca não mudam.
+   Só placa, motorista, RG e transportadora passam a ser os novos. Fica salvo junto com os demais dados digitados do dia. */
+function altProg(placa){ var k=nk(placa), rows=(STATE.folhas&&STATE.folhas.rows)||[]; return rows.filter(function(r){ return nk(r.placa)===k; })[0]||null; }
+function altCarga(v){ var n=parseInt(v,10); if(isNaN(n)) return null; return modelo().filter(function(x){ return x.n===n; })[0]||null; }
+function altCss(){
+  if(document.getElementById('rfAltCss')) return;
+  var st=document.createElement('style'); st.id='rfAltCss';
+  st.textContent='#rfAltBg{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(5,10,20,.72);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px}'
+   +'#rfAltBg .rfa-box{width:min(480px,100%);max-height:92vh;overflow:auto;background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;gap:6px;box-shadow:0 12px 48px rgba(0,0,0,.6)}'
+   +'#rfAltBg .rfa-t{font-weight:800;letter-spacing:.06em;font-size:16px}#rfAltBg .rfa-t small{display:block;font-weight:400;font-size:12px;color:var(--text-2);letter-spacing:0;margin-top:2px}'
+   +'#rfAltBg label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;margin-top:8px}'
+   +'#rfAltBg input{width:100%;padding:8px 10px;font-size:15px;box-sizing:border-box}#rfAltBg input:disabled{opacity:.45;cursor:not-allowed}'
+   +'#rfAltBg .rfa-i{font-size:12px;color:var(--text-1);min-height:15px}#rfAltBg .rfa-i.ok{color:var(--teal)}#rfAltBg .rfa-i.w{color:var(--amber)}#rfAltBg .rfa-i.e{color:var(--red)}'
+   +'#rfAltBg .rfa-b{display:flex;gap:8px;align-items:center;margin-top:12px}';
+  document.head.appendChild(st);
+}
+window.rfAltFechar=function(){ var b=document.getElementById('rfAltBg'); if(b) b.parentNode.removeChild(b); };
+window.rfAltAbrir=function(){
+  altCss(); window.rfAltFechar();
+  var bg=document.createElement('div'); bg.id='rfAltBg';
+  bg.innerHTML='<div class="rfa-box" role="dialog" aria-modal="true">'
+   +'<div class="rfa-t">ALTERAÇÃO<small>troca de placa / motorista pedida pela frota</small></div>'
+   +'<label>1 · Número da carga<input id="rfaCarga" type="number" min="1" autocomplete="off"></label><div class="rfa-i" id="rfaCargaI"></div>'
+   +'<label>2 · Placa (nova)<input id="rfaPlaca" maxlength="8" autocomplete="off" style="text-transform:uppercase" disabled></label><div class="rfa-i" id="rfaPlacaI"></div>'
+   +'<label>3 · Nome do motorista<input id="rfaMot" autocomplete="off" style="text-transform:uppercase" disabled></label>'
+   +'<label>4 · Transportadora<input id="rfaTransp" autocomplete="off" style="text-transform:uppercase" disabled></label>'
+   +'<div class="rfa-b"><button type="button" class="small danger" id="rfaRem" style="display:none">Remover alteração</button><span style="flex:1"></span><button type="button" class="small" id="rfaCan">Cancelar</button><button type="button" class="primary" id="rfaOk" disabled>Aplicar alteração</button></div></div>';
+  document.body.appendChild(bg);
+  var $=function(id){ return document.getElementById(id); }, auto=false;
+  var info=function(id,txt,cls){ var e=$(id); e.textContent=txt; e.className='rfa-i'+(cls?' '+cls:''); };
+  function atualiza(){
+    var cv=$('rfaCarga').value, m=altCarga(cv), pl=$('rfaPlaca'), mot=$('rfaMot'), tr=$('rfaTransp'), ok=$('rfaOk'), rem=$('rfaRem');
+    var libera=function(pl_,mt_,tr_){ pl.disabled=!pl_; mot.disabled=!mt_; tr.disabled=!tr_; };
+    rem.style.display='none'; ok.disabled=true;
+    if(!m){
+      libera(false,false,false); info('rfaPlacaI','');
+      info('rfaCargaI', cv!=='' ? 'Carga '+cv+' não encontrada na Lista de Carga.' : 'Digite o nº da carga: romaneio, volumes e NFs já feitos são mantidos.', cv!==''?'e':'');
+      return;
+    }
+    info('rfaCargaI','Carga '+m.n+' · placa '+m.placa+(m.alt?' (original '+m.placaOrig+')':'')+' · Romaneio '+(m.rom||'—')+' · Volumes '+fmtVol(num(m.vol))+' · NFs '+(m.nfs===''?'—':m.nfs),'ok');
+    if(m.alt) rem.style.display='';
+    var p=nk(pl.value);
+    if(p.length<7){ libera(true,false,false); if(auto){ mot.value=''; tr.value=''; auto=false; } info('rfaPlacaI','Digite a placa completa (7 caracteres).'); return; }
+    if(p===m.k){ libera(true,false,false); info('rfaPlacaI','Esta já é a placa original da carga. Para voltar a ela, use "Remover alteração".','w'); return; }
+    var row=altProg(p), dup=modelo().filter(function(x){ return x.k===p && x.k!==m.k; })[0], av=dup?' · ⚠ essa placa já está na carga '+dup.n+' da lista':'';
+    if(row){
+      libera(true,false,false); mot.value=row.mot||''; tr.value=row.transp||''; auto=true;
+      info('rfaPlacaI','✔ Encontrada na PROGRAMAÇÃO: motorista, transportadora e RG virão de lá'+av,'ok'); ok.disabled=false;
+    } else {
+      if(auto){ mot.value=''; tr.value=''; auto=false; }
+      libera(true,true,true);
+      info('rfaPlacaI',((STATE.folhas&&STATE.folhas.rows&&STATE.folhas.rows.length)?'Placa não está na PROGRAMAÇÃO':'PROGRAMAÇÃO não carregada (aba 5)')+': informe o motorista e a transportadora'+av,'w');
+      ok.disabled=!(mot.value.trim() && tr.value.trim());
+    }
+  }
+  function aplica(){
+    var m=altCarga($('rfaCarga').value), p=nk($('rfaPlaca').value); if(!m || p.length!==7 || p===m.k) return;
+    var row=altProg(p), mot=row?(row.mot||''):$('rfaMot').value.trim().toUpperCase(), tr=row?(row.transp||''):$('rfaTransp').value.trim().toUpperCase();
+    if(!row && (!mot || !tr)){ toast('Informe o motorista e a transportadora.','err'); return; }
+    var o=(OV[m.k]=OV[m.k]||{});
+    o.alt_placa=p; o.alt_mot=mot; o.alt_transp=tr; o.alt_rg=row?(row.rg||''):''; o.alt_cpf=row?(row.cpf||''):''; o.alt_prog=row?'1':'';
+    delete o.cod;   /* Cód. transp. digitado era da transportadora anterior: volta ao automático (ou digite de novo na tabela) */
+    ov(); SEL=m.k; selSync(); rfRender(); window.rfAltFechar();
+    toast('Carga '+m.n+' alterada: '+plc(p)+' · '+(mot||'sem motorista')+' · '+tr+'.','ok');
+  }
+  $('rfaCarga').addEventListener('input',atualiza);
+  $('rfaPlaca').addEventListener('input',atualiza);
+  $('rfaMot').addEventListener('input',atualiza);
+  $('rfaTransp').addEventListener('input',atualiza);
+  $('rfaCan').addEventListener('click',window.rfAltFechar);
+  $('rfaOk').addEventListener('click',aplica);
+  $('rfaRem').addEventListener('click',function(){
+    var m=altCarga($('rfaCarga').value); if(!m || !OV[m.k]) return;
+    ['alt_placa','alt_mot','alt_transp','alt_rg','alt_cpf','alt_prog'].forEach(function(c){ delete OV[m.k][c]; });
+    ov(); rfRender(); window.rfAltFechar(); toast('Alteração removida da carga '+m.n+': voltou à placa '+m.placaOrig+'.','ok');
+  });
+  bg.addEventListener('keydown',function(ev){
+    if(ev.key==='Escape'){ window.rfAltFechar(); return; }
+    if(ev.key!=='Enter') return; ev.preventDefault();
+    var id=ev.target.id;
+    if(id==='rfaCarga' && !$('rfaPlaca').disabled) $('rfaPlaca').focus();
+    else if(id==='rfaPlaca' && !$('rfaMot').disabled) $('rfaMot').focus();
+    else if(id==='rfaMot' && !$('rfaTransp').disabled) $('rfaTransp').focus();
+    else if(!$('rfaOk').disabled) aplica();
+  });
+  var cur=modelo().filter(function(x){ return x.k===SEL; })[0]; if(cur) $('rfaCarga').value=cur.n;
+  atualiza(); $('rfaCarga').focus(); if(cur) $('rfaCarga').select();
+};
 window.rfNovoDia=function(){
   OV={}; OFF={}; SEL=null; IMP={};
   try{ localStorage.removeItem(KOV); }catch(e){}
@@ -11370,10 +11462,11 @@ function dados(n){
   var itens=[]; try{ itens=pCargasNumeradas(); }catch(e){}
   var it=itens.filter(function(x){return x.n===n;})[0]; if(!it) return null;
   var a=it.a, k=nk(a.placa);
-  var rows=(STATE.folhas && STATE.folhas.rows) || [], p=rows.filter(function(r){return nk(r.placa)===k;})[0] || null;   /* Programação (aba 5): CPF, nome, RG, transportadora */
+  var rows=(STATE.folhas && STATE.folhas.rows) || [], p=rows.filter(function(r){return nk(r.placa)===k;})[0] || null;
+  var oa=ov()[k]||{}, alt=!!oa.alt_placa; if(alt) p={cpf:oa.alt_cpf||'', mot:oa.alt_mot||'', rg:oa.alt_rg||'', transp:oa.alt_transp||''};   /* ALTERAÇÃO (frota) */   /* Programação (aba 5): CPF, nome, RG, transportadora */
   var pres=(a.pres||[]).filter(function(x){ return !window.rfFilMatch || window.rfFilMatch(x.filial); }).map(function(x){ return {pre:String(x.preRomaneio), filial:x.filial}; }).filter(function(x){return x.pre;});
   if(!pres.length && !(window.rfFilialSel && window.rfFilialSel() && (a.pres||[]).length)){ try{ pres=((tsInfoPlaca(a.placa).presOutros)||[]).map(function(x){ return {pre:String(x), filial:''}; }); }catch(e){} }
-  return { n:n, k:k, pend:!!it.pend, placa:fmtPlaca(a.placa), cpf:p?digits(p.cpf):'', nome:p?p.mot:'', rg:p?p.rg:'', transp:(p&&p.transp)||a.transportadora||'', temProg:!!p, pres:pres, codAuto:codAuto(p?p.cpf:'', (p&&p.transp)||a.transportadora||'') };
+  return { n:n, k:k, pend:!!it.pend, placa:fmtPlaca(alt?oa.alt_placa:a.placa), cpf:p?digits(p.cpf):'', nome:p?p.mot:'', rg:p?p.rg:'', transp:alt?(p.transp||''):((p&&p.transp)||a.transportadora||''), temProg:alt?!!oa.alt_prog:!!p, pres:pres, codAuto:codAuto(p?p.cpf:'', alt?(p.transp||''):((p&&p.transp)||a.transportadora||'')) };
 }
 var SELPRE={};   /* pré escolhido por placa (só nesta tela) */
 function preAtual(d){
@@ -11552,5 +11645,62 @@ window.rfOfTexto={ montar:montar, texto:texto };   /* para conferência */
 })();
 </script>
 
+<script>
+/* ===== PERFIL NÍVEL 1: imprime/baixa, envia arquivo na aba 7 e usa a aba 11; o resto é só consulta ===== */
+(function(){
+  var MASTER='jeronimos@fastshop.com.br';
+  function low(s){ return String(s||'').trim().toLowerCase(); }
+  function eu(){ var el=document.getElementById('userEmail'); return low(el&&el.textContent); }
+  function cfg(){ return (typeof STATE!=='undefined'&&STATE&&STATE.config)||{}; }
+  function lista(k){ var a=cfg()[k]; return Array.isArray(a)?a:[]; }
+  function tem(k,m){ return lista(k).some(function(a){ return a&&low(a.email)===m; }); }
+  function admin(){ var m=eu(); return !!m&&(m===MASTER||tem('valAdmins',m)); }
+  function n1(){ var m=eu(); return !!m&&!admin()&&tem('perfisN1',m); }
+  window.ehNivel1=n1;
+  function permitido(el){
+    if(el.closest('.tab-btn,.subtab-btn,#view-romaneiofack,#relDrop,#relFile')) return true;
+    var b=el.closest('button,a,[onclick]');
+    if(b && (/(imprimir|baixar|exportar|excel|copiar)\w*\s*\(/i.test(b.getAttribute('onclick')||'') || /^\s*(⬇|🖨|imprimir|baixar)/i.test(b.textContent||''))) return true;
+    if(b && /\b(sair|sairDaFerramenta|entrar)\s*\(/.test(b.getAttribute('onclick')||'')) return true;
+    if(b && /sair/i.test(b.id||b.textContent.trim().slice(0,6))) return true;
+    /* janelas abertas por cima da tela (opções de impressão, avisos, login) */
+    for(var p=el;p&&p!==document.body;p=p.parentElement){ if(!p.matches('.view,header,nav') && getComputedStyle(p).position==='fixed' && !p.querySelector('.view,.tab-btn')) return true; }
+    return false;
+  }
+  var ult=0;
+  function guarda(ev){
+    if(!ev.isTrusted||!n1()) return;
+    var el=ev.target&&(ev.target.nodeType===1?ev.target:ev.target.parentElement); if(!el) return;
+    if(ev.type==='keydown' && ev.key!=='Enter' && ev.key!=='Delete' && ev.key!==' ') return;
+    var acao='button,a,input,select,textarea,label,[onclick],[ondblclick],[draggable="true"],[contenteditable="true"]';
+    if(/click|mousedown|keydown/.test(ev.type) && !el.closest(acao)) return;
+    if(permitido(el)) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    if(ev.type!=='dragover' && Date.now()-ult>2000){ ult=Date.now(); try{ toast('Perfil Nível 1: sem permissão para alterar ou cadastrar aqui.','err'); }catch(e){} }
+  }
+  ['click','dblclick','mousedown','keydown','beforeinput','input','change','paste','cut','dragstart','dragover','drop','submit','contextmenu'].forEach(function(n){ window.addEventListener(n,guarda,true); });
+
+  function esc2(s){ return String(s||'').replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function render(){
+    var el=document.getElementById('n1Body'); if(!el) return; var A=lista('perfisN1'), adm=admin();
+    var h='<div style="font-weight:600;margin-bottom:6px">Perfil Nível 1</div><div style="font-size:12.5px;color:var(--text-2);margin-bottom:8px">Imprime e baixa arquivos, envia arquivo na aba 7 e tem acesso total à aba 11. Não altera nem cadastra nas outras abas.</div>';
+    h+=A.map(function(a,i){ return '<div style="display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px"><b>'+esc2(a.nome)+'</b><span>'+esc2(a.email)+'</span>'+(adm?'<button class="ghost" onclick="n1Remover('+i+')">Remover</button>':'')+'</div>'; }).join('');
+    if(adm) h+='<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"><input id="n1Nome" placeholder="Nome"><input id="n1Email" type="email" placeholder="E-mail de login"><button class="primary" onclick="n1Adicionar()">Cadastrar Nível 1</button></div>';
+    el.innerHTML=h;
+  }
+  function salvar(a){ STATE.config.perfisN1=a; saveState(); render(); }
+  window.n1Adicionar=function(){
+    if(!admin()) return;
+    var nome=document.getElementById('n1Nome').value.trim(), em=low(document.getElementById('n1Email').value);
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){ toast('Informe um e-mail válido.','err'); return; }
+    if(em===MASTER||tem('valAdmins',em)){ toast('Esse e-mail é administrador (acesso total).','err'); return; }
+    if(tem('perfisN1',em)){ toast('Esse e-mail já está no Nível 1.','err'); return; }
+    salvar(lista('perfisN1').concat([{nome:nome||em,email:em}]));
+  };
+  window.n1Remover=function(i){ if(admin()&&confirm('Remover do Nível 1?')) salvar(lista('perfisN1').filter(function(_,x){ return x!==i; })); };
+  var orig=window.valAdminRender;
+  window.valAdminRender=function(){ if(orig) orig.apply(this,arguments); render(); };
+})();
+</script>
 </body>
 </html>
