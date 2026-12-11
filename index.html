@@ -2216,6 +2216,69 @@ function toggleDoca(unitIdx, doca){
   if(pos>=0) unit.docasIndisponiveis.splice(pos,1); else unit.docasIndisponiveis.push(doca);
   saveState(); renderParametros();
 }
+/* ===== FAIXA DE DOCAS DA OPERAÇÃO TS (separada da faixa V.M) =====
+   Campos extras na unidade: tsDocaIni, tsDocaFim, tsDocasIndisponiveis, tsDocasExtras.
+   Enquanto a unidade não tiver faixa TS própria, vale a mesma numeração da V.M, mas SEM docas bloqueadas
+   (o bloqueio da V.M não impede a TS). A faixa V.M (docaIni, docaFim, docasIndisponiveis, docasExtras) não é alterada. */
+function tsFaixa(unit){
+  return {
+    ini: unit.tsDocaIni!=null ? unit.tsDocaIni : unit.docaIni,
+    fim: unit.tsDocaFim!=null ? unit.tsDocaFim : unit.docaFim,
+    indisp: unit.tsDocasIndisponiveis || [],
+    extras: unit.tsDocasExtras!=null ? unit.tsDocasExtras : (unit.docasExtras||[])
+  };
+}
+function getDocasTSUnidade(unit){
+  if(!unit) return [];
+  const f = tsFaixa(unit), indisp = new Set(f.indisp), set = new Set();
+  for(let d=f.ini; d<=f.fim; d++){ if(!indisp.has(d)) set.add(d); }
+  f.extras.forEach(d=>{ if(!indisp.has(d)) set.add(d); });
+  return Array.from(set).sort((a,b)=>a-b);
+}
+function docasTodasTS(){
+  const s=new Set(); STATE.config.unidades.forEach(u=>getDocasTSUnidade(u).forEach(d=>s.add(d)));
+  return Array.from(s).sort((a,b)=>a-b);
+}
+/* doca pertence a alguma unidade (faixa V.M ou T.S, extras incluídos), mesmo que esteja bloqueada/indisponível */
+function docaExisteEmUnidade(d){
+  return STATE.config.unidades.some(u=>{
+    const f = tsFaixa(u);
+    return (d>=u.docaIni && d<=u.docaFim) || (u.docasExtras||[]).includes(d) || (d>=f.ini && d<=f.fim) || f.extras.includes(d);
+  });
+}
+/* carga VM cuja placa também consta na base TS ("VM + TS"): pode ir para doca bloqueada */
+function cargaVMTS(a){ return !!(a && (a.ts || tsMapaPorPlaca()[placaKey(a.placa)])); }
+function docaPermitidaCarga(a, d){ return docasTodas().includes(d) || (cargaVMTS(a) && docaExisteEmUnidade(d)); }
+function tsMaterializar(unit){      // cria a faixa TS própria da unidade (copiando os valores atuais) na primeira edição
+  if(unit.tsDocaIni==null){ const f = tsFaixa(unit); unit.tsDocaIni=f.ini; unit.tsDocaFim=f.fim; unit.tsDocasIndisponiveis=f.indisp.slice(); unit.tsDocasExtras=f.extras.slice(); }
+}
+function toggleDocaTS(unitIdx, doca){
+  const unit = STATE.config.unidades[unitIdx]; tsMaterializar(unit);
+  const pos = unit.tsDocasIndisponiveis.indexOf(doca);
+  if(pos>=0) unit.tsDocasIndisponiveis.splice(pos,1); else unit.tsDocasIndisponiveis.push(doca);
+  saveState(); renderParametros();
+}
+function addDocaExtraTS(unitIdx){
+  const unit = STATE.config.unidades[unitIdx]; tsMaterializar(unit);
+  const input = document.getElementById('docaExtraTSInput_'+unitIdx);
+  const val = parseInt(input.value);
+  if(!val){ toast('Informe o número da doca a incluir.', 'err'); return; }
+  if(val>=unit.tsDocaIni && val<=unit.tsDocaFim){ toast('Essa doca já está dentro da faixa TS da unidade.', 'err'); return; }
+  if(unit.tsDocasExtras.includes(val)){ toast('Essa doca extra já foi incluída.', 'err'); return; }
+  unit.tsDocasExtras.push(val);
+  input.value = '';
+  saveState(); renderParametros();
+}
+function removeDocaExtraTS(unitIdx, doca){
+  const unit = STATE.config.unidades[unitIdx]; tsMaterializar(unit);
+  unit.tsDocasExtras = unit.tsDocasExtras.filter(d=>d!==doca);
+  saveState(); renderParametros();
+}
+function updateUnidadeTS(idx, field, val){
+  const unit = STATE.config.unidades[idx]; tsMaterializar(unit);
+  unit[field] = val;
+  saveState(); renderParametros();
+}
 function addDocaExtra(unitIdx){
   const unit = STATE.config.unidades[unitIdx];
   const input = document.getElementById('docaExtraInput_'+unitIdx);
@@ -2260,6 +2323,10 @@ function renderParametros(){
     wrap.style.paddingBottom = '18px';
     wrap.style.borderBottom = '1px solid var(--line)';
 
+    const tituloVM = document.createElement('div');
+    tituloVM.style.cssText = 'font-size:15px;font-weight:700;margin-bottom:8px;';
+    tituloVM.textContent = 'V.M';
+    wrap.appendChild(tituloVM);
     const row = document.createElement('div');
     row.className = 'grid cols-4';
     row.style.marginBottom = '12px';
@@ -2307,6 +2374,52 @@ function renderParametros(){
     disponiveisWrap.appendChild(addRow);
 
     wrap.appendChild(disponiveisWrap);
+
+    /* ----- faixa de docas da operação T.S (independente da V.M) ----- */
+    const fT = tsFaixa(u);
+    const tsWrap = document.createElement('div');
+    tsWrap.style.cssText = 'margin-top:20px;padding-top:16px;border-top:1px dashed var(--line);';
+    tsWrap.innerHTML = `<div style="font-size:15px;font-weight:700;margin-bottom:8px;">T.S</div>
+      <div class="grid cols-4" style="margin-bottom:12px;">
+        <div><label>Nome da unidade</label><input value="${u.nome}" disabled></div>
+        <div><label>Doca inicial</label><input type="number" value="${fT.ini}" onchange="updateUnidadeTS(${idx},'tsDocaIni',parseInt(this.value)||0)"></div>
+        <div><label>Doca final</label><input type="number" value="${fT.fim}" onchange="updateUnidadeTS(${idx},'tsDocaFim',parseInt(this.value)||0)"></div>
+        <div></div>
+      </div>`;
+    const tsDisp = document.createElement('div');
+    const totalTS = Math.max(0, fT.fim - fT.ini + 1);
+    tsDisp.innerHTML = `<label style="margin-bottom:8px;">Docas da unidade para T.S (clique para marcar indisponível) — ${getDocasTSUnidade(u).length} disponível(is) de ${totalTS + fT.extras.length} parametrizada(s)</label>`;
+    const tsGrid = document.createElement('div');
+    tsGrid.className = 'pill-row';
+    for(let d=fT.ini; d<=fT.fim; d++){
+      const indisp = fT.indisp.includes(d);
+      const chip = document.createElement('div');
+      chip.className = 'pill';
+      chip.style.cursor = 'pointer'; chip.style.userSelect='none'; chip.style.fontFamily='var(--mono)';
+      if(indisp){ chip.style.background='var(--red-dim)'; chip.style.borderColor='var(--red-dim)'; chip.style.color='var(--red)'; chip.style.textDecoration='line-through'; chip.title='Indisponível para T.S — clique para reativar'; }
+      else{ chip.style.background='var(--teal-dim)'; chip.style.borderColor='var(--teal-dim)'; chip.style.color='var(--teal)'; chip.title='Disponível para T.S — clique para marcar indisponível'; }
+      chip.textContent = d;
+      chip.onclick = ()=> toggleDocaTS(idx, d);
+      tsGrid.appendChild(chip);
+    }
+    fT.extras.forEach(d=>{
+      const indisp = fT.indisp.includes(d);
+      const chip = document.createElement('div');
+      chip.className = 'pill';
+      chip.style.fontFamily='var(--mono)';
+      chip.style.background = indisp ? 'var(--red-dim)' : 'var(--bg-3)';
+      chip.style.borderColor = 'var(--amber-dim)';
+      chip.style.color = indisp ? 'var(--red)' : 'var(--amber)';
+      chip.innerHTML = `<span style="cursor:pointer;${indisp?'text-decoration:line-through;':''}" onclick="toggleDocaTS(${idx},${d})" title="Extra — clique para ${indisp?'reativar':'marcar indisponível'}">${d} (extra)</span><span class="x" onclick="removeDocaExtraTS(${idx},${d})">×</span>`;
+      tsGrid.appendChild(chip);
+    });
+    tsDisp.appendChild(tsGrid);
+    const tsAdd = document.createElement('div');
+    tsAdd.style.marginTop = '10px'; tsAdd.style.display='flex'; tsAdd.style.gap='8px';
+    tsAdd.innerHTML = `<input id="docaExtraTSInput_${idx}" type="number" placeholder="Nº da doca extra" style="width:160px;"><button class="small" onclick="addDocaExtraTS(${idx})">+ Incluir doca fora da faixa</button>`;
+    tsDisp.appendChild(tsAdd);
+    tsWrap.appendChild(tsDisp);
+    wrap.appendChild(tsWrap);
     uWrap.appendChild(wrap);
   });
 
@@ -3652,7 +3765,10 @@ function aplicarDocasTS(resultado, ocupado){
     .sort((a,b)=>((a.onda||1)-(b.onda||1)) || (a.doca-b.doca) || a.placa.localeCompare(b.placa));
   lista.forEach(e=>{
     const c = STATE.cargas.find(x=>placaKey(x.placa)===e.placa);
-    const un = STATE.config.unidades.find(u=>getDocasDisponiveisUnidade(u).includes(e.doca));
+    /* a base TS segue a faixa de docas T.S (Parâmetros), independente da faixa V.M e das docas bloqueadas para V.M */
+    let un = STATE.config.unidades.find(u=>getDocasTSUnidade(u).includes(e.doca));
+    /* carga VM junto com a TS (placa na base TS e carga na ferramenta) pode ir para doca bloqueada */
+    if(!un && c) un = STATE.config.unidades.find(u=>{ const f=tsFaixa(u); return (e.doca>=u.docaIni && e.doca<=u.docaFim) || (u.docasExtras||[]).includes(e.doca) || (e.doca>=f.ini && e.doca<=f.fim) || f.extras.includes(e.doca); });
     if(!un){
       if(c){ ids.add(c.id); resultado.push(baseAlocRow(c, c.transportadora||null, 'ALTERAR', null, 'Doca '+e.doca+' da base TS não existe ou está indisponível nos Parâmetros')); }
       return;
@@ -4678,7 +4794,7 @@ function proximaOndaLivre(doca, onda, ignoreIdx){
 }
 function aplicarDoca(idx, doca, onda, silencioso){
   const a=STATE.alocacao[idx]; if(!a) return false;
-  if(!docasTodas().includes(doca)){ toast('Doca '+doca+' não existe ou está indisponível.','err'); return false; }
+  if(!docaPermitidaCarga(a, doca)){ toast('Doca '+doca+' não existe ou está indisponível.','err'); return false; }
   onda = onda>0 ? onda : (a.onda||1);
   const oc=ocupanteDaDoca(doca,onda,idx);
   if(oc){
@@ -4775,6 +4891,7 @@ function mxOndasMax(){ return Math.max(5, ...STATE.alocacao.map(a=>a.onda||0)); 
 function mxDocasLinhas(){
   const set = new Set(docasTodas());                       // docas cadastradas nos Parâmetros (já sem as indisponíveis)
   STATE.alocacao.forEach(a=>{ const d=pDoca(a); if(a.status!=='ALTERAR' && d!=null) set.add(d); });
+  Object.keys(tsReservas()).forEach(k=>set.add(parseInt(k,10)));   // reservas da base TS em docas bloqueadas também aparecem no mapa
   return Array.from(set).sort((x,y)=>x-y);
 }
 function mxOcupantes(doca, onda){
@@ -4814,9 +4931,10 @@ function renderMatrizDocas(){
 /* move/troca a carga idx para (doca, onda). Se o destino estiver ocupado, as duas cargas trocam de lugar. */
 function mxMoverCarga(idx, doca, onda){
   const a = STATE.alocacao[idx]; if(!a) return false;
-  if(!docasTodas().includes(doca)){ toast('Doca '+doca+' não existe ou está indisponível.','err'); return false; }
+  if(!docaPermitidaCarga(a, doca)){ toast('Doca '+doca+' não existe ou está indisponível.','err'); return false; }
   const dOld = pDoca(a), oOld = a.onda;
   const oc = mxOcupantes(doca, onda).find(x=>x.i!==idx);
+  if(oc && dOld!=null && !docaPermitidaCarga(oc.a, dOld)){ toast('A carga '+oc.a.placa+' não pode ir para a doca '+dOld+' (bloqueada). Escolha um campo livre.','err'); return false; }
   if(oc){
     if(dOld==null || a.status==='ALTERAR'){ toast('Destino ocupado por '+oc.a.placa+'. Escolha um campo livre (verde) para esta carga.','err'); return false; }
     mxMarcarOrigem(oc.a);
@@ -4834,7 +4952,7 @@ function mxMoverCarga(idx, doca, onda){
 function mxMoverReservaTS(placa, doca, onda){
   const k = placaKey(placa), col = (STATE.config.tsColuna==='docaTS') ? 'docaTS' : 'doca';
   const info = tsMapaPorPlaca()[k]; if(!info || info.doca==null) return false;
-  if(!docasTodas().includes(doca)){ toast('Doca '+doca+' não existe ou está indisponível.','err'); return false; }
+  if(!docasTodasTS().includes(doca)){ toast('Doca '+doca+' não existe ou está indisponível.','err'); return false; }
   const dOld = info.doca, oOld = info.onda || 1;
   if(dOld===doca && oOld===onda) return false;
   const setPos = (pl, d, o)=>{ const kk = placaKey(pl); (STATE.ts||[]).forEach(r=>{ if(placaKey(r.placa)===kk) r[col] = {doca:d, onda:o}; }); };
@@ -5000,7 +5118,7 @@ function abrirCelulaMatriz(doca, onda){
     const montaOndas = ()=>{
       const d = docaDigitada(); ondaSel = null;
       if(d==null){ box.innerHTML=''; resumo(); return; }
-      if(!docas.includes(d)){ box.innerHTML=''; hint.innerHTML=`<span style="color:var(--red)">A doca ${d} não existe ou está indisponível nos Parâmetros.</span>`; ok.disabled=true; return; }
+      if(!docaPermitidaCarga(cur().a, d)){ box.innerHTML=''; hint.innerHTML=`<span style="color:var(--red)">A doca ${d} não existe ou está indisponível nos Parâmetros.</span>`; ok.disabled=true; return; }
       const x = cur();
       box.innerHTML = `<label>Em qual onda da doca ${d}?</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">`+
         Array.from({length:nO},(_,k)=>k+1).map(o=>{
@@ -11130,6 +11248,24 @@ window.rfUserSalvar=function(){ var v=(document.getElementById('rfUser').value||
 /* ---------- modelo: uma linha por carga da 1 · Lista de Carga ---------- */
 /* placa com isca (digitada na aba 4 ou vinda do arquivo de iscas): o volume digitado ganha +1 */
 function temIsca(placa){ try{ var k=placaKey(placa); if(!k) return false; return iscaTodas().some(function(x){ return placaKey(x.placa)===k; }); }catch(e){ return false; } }
+/* NFs pré-preenchidas com o mesmo dado da folha de saída (qtd de entregas/NFs dos PRÉs da lista de carga + notas D0/33/05 do Tipo de Residência).
+   Só é usada quando não há contagem vinda da Relação de entrega (aba 7) nem da base TS. */
+function nfsDaLista(a){
+  try{
+    var pres=a.pres||[], q=0, f=FIL;
+    if(f){ pres.forEach(function(x){ if(rfFilMatch(x.filial)) q+=(parseInt(x.qtdEntrega)||0); }); }
+    else {
+      var pp=pres.filter(function(x){ return typeof isFilialPrincipal==='function' && isFilialPrincipal(x.filial); }); if(!pp.length) pp=pres;
+      pp.forEach(function(x){ q+=(parseInt(x.qtdEntrega)||0); });
+    }
+    if(f==='D0'){ q=0; if(typeof window.kcNfD0DaPlaca==='function') q=window.kcNfD0DaPlaca(a.placa)||0; }
+    else if(f){ if(!q && typeof window.kcNfFilialDaPlaca==='function') q=window.kcNfFilialDaPlaca(f,a.placa)||0; }
+    else {
+      if(typeof window.kcNfD0DaPlaca==='function') q+=(window.kcNfD0DaPlaca(a.placa)||0);
+    }
+    return q||0;
+  }catch(e){ return 0; }
+}
 function modelo(){
   var itens=[]; try{ itens=pCargasNumeradas(); }catch(e){}
   var fl=(STATE.folhas&&STATE.folhas.rows)||[], fm={}; fl.forEach(function(r){ fm[nk(r.placa)]=r; });
@@ -11142,6 +11278,7 @@ function modelo(){
     var pres=(a.pres||[]).filter(function(x){return rfFilMatch(x.filial);}).map(function(x){return x.preRomaneio;}).filter(Boolean);
     if(!pres.length && !(FIL && (a.pres||[]).length)){ try{ pres=(tsInfoPlaca(a.placa).presOutros)||[]; }catch(e){} }
     var nNF=rel[placaKey(a.placa)] ? Object.keys(rel[placaKey(a.placa)]).length : t.nf;
+    if(!nNF && !rel[placaKey(a.placa)]) nNF=nfsDaLista(a);   /* sem Relação/TS: pré-preenche com as NFs da lista de carga (igual à folha de saída) */
     var doca=''; try{ var d=pDoca(a); if(d!=null&&d!==''&&!it.pend) doca=d+(a.onda?' - '+a.onda:''); }catch(e){}
     var transp=alt?(p.transp||''):(p.transp||a.transportadora||'');
     var isca=temIsca(a.placa), vb=(o.volBase!=null&&o.volBase!=='')?String(o.volBase):'', volFin;
@@ -11267,14 +11404,15 @@ window.rfAltAbrir=function(){
    +'<label>1 · Número da carga<input id="rfaCarga" type="number" min="1" autocomplete="off"></label><div class="rfa-i" id="rfaCargaI"></div>'
    +'<label>2 · Placa (nova)<input id="rfaPlaca" maxlength="8" autocomplete="off" style="text-transform:uppercase" disabled></label><div class="rfa-i" id="rfaPlacaI"></div>'
    +'<label>3 · Nome do motorista<input id="rfaMot" autocomplete="off" style="text-transform:uppercase" disabled></label>'
-   +'<label>4 · Transportadora<input id="rfaTransp" autocomplete="off" style="text-transform:uppercase" disabled></label>'
+   +'<label>4 · RG<input id="rfaRg" autocomplete="off" style="text-transform:uppercase" disabled></label>'
+   +'<label>5 · Transportadora<input id="rfaTransp" autocomplete="off" style="text-transform:uppercase" disabled></label>'
    +'<div class="rfa-b"><button type="button" class="small danger" id="rfaRem" style="display:none">Remover alteração</button><span style="flex:1"></span><button type="button" class="small" id="rfaCan">Cancelar</button><button type="button" class="primary" id="rfaOk" disabled>Aplicar alteração</button></div></div>';
   document.body.appendChild(bg);
   var $=function(id){ return document.getElementById(id); }, auto=false;
   var info=function(id,txt,cls){ var e=$(id); e.textContent=txt; e.className='rfa-i'+(cls?' '+cls:''); };
   function atualiza(){
-    var cv=$('rfaCarga').value, m=altCarga(cv), pl=$('rfaPlaca'), mot=$('rfaMot'), tr=$('rfaTransp'), ok=$('rfaOk'), rem=$('rfaRem');
-    var libera=function(pl_,mt_,tr_){ pl.disabled=!pl_; mot.disabled=!mt_; tr.disabled=!tr_; };
+    var cv=$('rfaCarga').value, m=altCarga(cv), pl=$('rfaPlaca'), mot=$('rfaMot'), rg=$('rfaRg'), tr=$('rfaTransp'), ok=$('rfaOk'), rem=$('rfaRem');
+    var libera=function(pl_,mt_,tr_){ pl.disabled=!pl_; mot.disabled=!mt_; rg.disabled=!mt_; tr.disabled=!tr_; };
     rem.style.display='none'; ok.disabled=true;
     if(!m){
       libera(false,false,false); info('rfaPlacaI','');
@@ -11284,14 +11422,14 @@ window.rfAltAbrir=function(){
     info('rfaCargaI','Carga '+m.n+' · placa '+m.placa+(m.alt?' (original '+m.placaOrig+')':'')+' · Romaneio '+(m.rom||'—')+' · Volumes '+fmtVol(num(m.vol))+' · NFs '+(m.nfs===''?'—':m.nfs),'ok');
     if(m.alt) rem.style.display='';
     var p=nk(pl.value);
-    if(p.length<7){ libera(true,false,false); if(auto){ mot.value=''; tr.value=''; auto=false; } info('rfaPlacaI','Digite a placa completa (7 caracteres).'); return; }
+    if(p.length<7){ libera(true,false,false); if(auto){ mot.value=''; rg.value=''; tr.value=''; auto=false; } info('rfaPlacaI','Digite a placa completa (7 caracteres).'); return; }
     if(p===m.k){ libera(true,false,false); info('rfaPlacaI','Esta já é a placa original da carga. Para voltar a ela, use "Remover alteração".','w'); return; }
     var row=altProg(p), dup=modelo().filter(function(x){ return x.k===p && x.k!==m.k; })[0], av=dup?' · ⚠ essa placa já está na carga '+dup.n+' da lista':'';
     if(row){
-      libera(true,false,false); mot.value=row.mot||''; tr.value=row.transp||''; auto=true;
+      libera(true,false,false); mot.value=row.mot||''; rg.value=row.rg||''; tr.value=row.transp||''; auto=true;
       info('rfaPlacaI','✔ Encontrada na PROGRAMAÇÃO: motorista, transportadora e RG virão de lá'+av,'ok'); ok.disabled=false;
     } else {
-      if(auto){ mot.value=''; tr.value=''; auto=false; }
+      if(auto){ mot.value=''; rg.value=''; tr.value=''; auto=false; }
       libera(true,true,true);
       info('rfaPlacaI',((STATE.folhas&&STATE.folhas.rows&&STATE.folhas.rows.length)?'Placa não está na PROGRAMAÇÃO':'PROGRAMAÇÃO não carregada (aba 5)')+': informe o motorista e a transportadora'+av,'w');
       ok.disabled=!(mot.value.trim() && tr.value.trim());
@@ -11302,7 +11440,7 @@ window.rfAltAbrir=function(){
     var row=altProg(p), mot=row?(row.mot||''):$('rfaMot').value.trim().toUpperCase(), tr=row?(row.transp||''):$('rfaTransp').value.trim().toUpperCase();
     if(!row && (!mot || !tr)){ toast('Informe o motorista e a transportadora.','err'); return; }
     var o=(OV[m.k]=OV[m.k]||{});
-    o.alt_placa=p; o.alt_mot=mot; o.alt_transp=tr; o.alt_rg=row?(row.rg||''):''; o.alt_cpf=row?(row.cpf||''):''; o.alt_prog=row?'1':'';
+    o.alt_placa=p; o.alt_mot=mot; o.alt_transp=tr; o.alt_rg=row?(row.rg||''):$('rfaRg').value.trim().toUpperCase(); o.alt_cpf=row?(row.cpf||''):''; o.alt_prog=row?'1':'';
     delete o.cod;   /* Cód. transp. digitado era da transportadora anterior: volta ao automático (ou digite de novo na tabela) */
     ov(); SEL=m.k; selSync(); rfRender(); window.rfAltFechar();
     toast('Carga '+m.n+' alterada: '+plc(p)+' · '+(mot||'sem motorista')+' · '+tr+'.','ok');
@@ -11310,6 +11448,7 @@ window.rfAltAbrir=function(){
   $('rfaCarga').addEventListener('input',atualiza);
   $('rfaPlaca').addEventListener('input',atualiza);
   $('rfaMot').addEventListener('input',atualiza);
+  $('rfaRg').addEventListener('input',atualiza);
   $('rfaTransp').addEventListener('input',atualiza);
   $('rfaCan').addEventListener('click',window.rfAltFechar);
   $('rfaOk').addEventListener('click',aplica);
@@ -11324,7 +11463,8 @@ window.rfAltAbrir=function(){
     var id=ev.target.id;
     if(id==='rfaCarga' && !$('rfaPlaca').disabled) $('rfaPlaca').focus();
     else if(id==='rfaPlaca' && !$('rfaMot').disabled) $('rfaMot').focus();
-    else if(id==='rfaMot' && !$('rfaTransp').disabled) $('rfaTransp').focus();
+    else if(id==='rfaMot' && !$('rfaRg').disabled) $('rfaRg').focus();
+    else if(id==='rfaRg' && !$('rfaTransp').disabled) $('rfaTransp').focus();
     else if(!$('rfaOk').disabled) aplica();
   });
   var cur=modelo().filter(function(x){ return x.k===SEL; })[0]; if(cur) $('rfaCarga').value=cur.n;
@@ -11695,11 +11835,134 @@ window.rfOfTexto={ montar:montar, texto:texto };   /* para conferência */
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){ toast('Informe um e-mail válido.','err'); return; }
     if(em===MASTER||tem('valAdmins',em)){ toast('Esse e-mail é administrador (acesso total).','err'); return; }
     if(tem('perfisN1',em)){ toast('Esse e-mail já está no Nível 1.','err'); return; }
+    if(tem('perfisN2',em)){ toast('Esse e-mail já está no Nível 2. Remova de lá primeiro.','err'); return; }
     salvar(lista('perfisN1').concat([{nome:nome||em,email:em}]));
   };
   window.n1Remover=function(i){ if(admin()&&confirm('Remover do Nível 1?')) salvar(lista('perfisN1').filter(function(_,x){ return x!==i; })); };
   var orig=window.valAdminRender;
   window.valAdminRender=function(){ if(orig) orig.apply(this,arguments); render(); };
+})();
+</script>
+<script>
+/* ===== PERFIL NÍVEL 2 (Upload até a aba 11, respeitando a Trava da operação) + Configurações só para administrador ===== */
+(function(){
+  var MASTER='jeronimos@fastshop.com.br';
+  function low(s){ return String(s||'').trim().toLowerCase(); }
+  function eu(){ var el=document.getElementById('userEmail'); var m=low(el&&el.textContent); return m.indexOf('@')>0?m:''; }
+  function lista(k){ var a=(typeof STATE!=='undefined'&&STATE&&STATE.config&&STATE.config[k]); return Array.isArray(a)?a:[]; }
+  function tem(k,m){ return lista(k).some(function(a){ return a&&low(a.email)===m; }); }
+  function admin(){ var m=eu(); return !!m&&(m===MASTER||tem('valAdmins',m)); }
+
+  /* ---------- Configurações: visível e acessível só para administrador ---------- */
+  var trocar=window.switchTab;
+  window.switchTab=function(tab){
+    if(eu() && !admin() && (tab==='config' || CFG_SUBS.indexOf(tab)>=0)){
+      var b=document.querySelector('.tab-btn.active');
+      if(!b || b.dataset.tab==='config' || b.style.display==='none') return trocar('upload');
+      return;
+    }
+    return trocar.apply(this,arguments);
+  };
+  function aplicar(){
+    var adm=admin();
+    document.querySelectorAll('.tab-btn[data-tab="config"], .tabs .tab-sep, #subtabsConfig').forEach(function(x){ x.style.display=adm?'':'none'; });
+    var v=document.querySelector('.view.active');
+    if(eu() && !adm && v && CFG_SUBS.indexOf(v.id.replace('view-',''))>=0) trocar('upload');
+  }
+  var who=document.getElementById('userEmail');
+  if(who) new MutationObserver(aplicar).observe(who,{childList:true,characterData:true,subtree:true});
+  setInterval(aplicar,500);   /* a lista de perfis chega do Firebase depois do login */
+  aplicar();
+
+  /* ---------- cadastro do Nível 2 (Configurações › Administradores) ---------- */
+  function esc(s){ return String(s||'').replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function render(){
+    var ref=document.getElementById('n1Body'); if(!ref) return;
+    var el=document.getElementById('n2Body');
+    if(!el){ el=document.createElement('div'); el.id='n2Body'; el.style.marginTop='22px'; ref.parentNode.insertBefore(el,ref.nextSibling); }
+    var adm=admin();
+    var h='<div style="font-weight:600;margin-bottom:6px">Perfil Nível 2</div><div style="font-size:12.5px;color:var(--text-2);margin-bottom:8px">Usa todas as abas de Upload &amp; Consolidação até a 11, respeitando o horário da Trava da operação. Não vê nem altera Configurações.</div>';
+    h+=lista('perfisN2').map(function(a,i){ return '<div style="display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px"><b>'+esc(a.nome)+'</b><span>'+esc(a.email)+'</span>'+(adm?'<button class="ghost" onclick="n2Remover('+i+')">Remover</button>':'')+'</div>'; }).join('');
+    if(adm) h+='<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"><input id="n2Nome" placeholder="Nome"><input id="n2Email" type="email" placeholder="E-mail de login"><button class="primary" onclick="n2Adicionar()">Cadastrar Nível 2</button></div>';
+    el.innerHTML=h;
+  }
+  function salvar(a){ STATE.config.perfisN2=a; saveState(); render(); }
+  window.n2Adicionar=function(){
+    if(!admin()) return;
+    var nome=document.getElementById('n2Nome').value.trim(), em=low(document.getElementById('n2Email').value);
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){ toast('Informe um e-mail válido.','err'); return; }
+    if(em===MASTER||tem('valAdmins',em)){ toast('Esse e-mail é administrador (acesso total).','err'); return; }
+    if(tem('perfisN1',em)){ toast('Esse e-mail já está no Nível 1. Remova de lá primeiro.','err'); return; }
+    if(tem('perfisN2',em)){ toast('Esse e-mail já está no Nível 2.','err'); return; }
+    salvar(lista('perfisN2').concat([{nome:nome||em,email:em}]));
+  };
+  window.n2Remover=function(i){ if(admin()&&confirm('Remover do Nível 2?')) salvar(lista('perfisN2').filter(function(_,x){ return x!==i; })); };
+  var orig=window.valAdminRender;
+  window.valAdminRender=function(){ if(orig) orig.apply(this,arguments); render(); };
+})();
+</script>
+<script>
+/* ===== BLOQUEIO DE DOCAS: somente Nível 2 e Administrador. O Nível 2 usa o painel na aba Upload (não vê Configurações) ===== */
+(function(){
+  var MASTER='jeronimos@fastshop.com.br';
+  function low(s){ return String(s||'').trim().toLowerCase(); }
+  function eu(){ var el=document.getElementById('userEmail'); return low(el&&el.textContent); }
+  function tem(k,m){ var a=STATE&&STATE.config&&STATE.config[k]; return Array.isArray(a)&&a.some(function(x){ return x&&low(x.email)===m; }); }
+  function admin(){ var m=eu(); return m===MASTER||tem('valAdmins',m); }
+  function n2(){ var m=eu(); return !admin()&&!tem('perfisN1',m)&&tem('perfisN2',m); }
+
+  var orig=window.toggleDoca;   /* já inclui a Trava da operação */
+  window.toggleDoca=function(){
+    if(!admin()&&!n2()){ toast('Bloqueio de docas: somente Nível 2 e Administrador.','err'); return false; }
+    var r=orig.apply(this,arguments); painel(); return r;
+  };
+
+  var ant='';
+  function painel(){
+    var view=document.getElementById('view-upload'); if(!view) return;
+    var el=document.getElementById('n2Docas');
+    if(!n2()){ if(el) el.remove(); ant=''; return; }
+    var U=STATE.config.unidades||[], sig=JSON.stringify(U);
+    if(el && sig===ant) return;
+    if(!el){ el=document.createElement('div'); el.id='n2Docas'; el.className='panel'; view.insertBefore(el,view.firstChild); }
+    ant=sig; el.innerHTML='<div class="panel-head"><div><h2>Bloqueio de docas</h2><div class="desc">Clique na doca para bloquear ou liberar.</div></div></div>';
+    U.forEach(function(u,i){
+      var t=document.createElement('label'); t.textContent=u.nome; el.appendChild(t);
+      var g=document.createElement('div'); g.className='pill-row'; el.appendChild(g);
+      var docas=[]; for(var n=u.docaIni;n<=u.docaFim;n++) docas.push(n);
+      docas.concat(u.docasExtras||[]).forEach(function(n){
+        var x=(u.docasIndisponiveis||[]).indexOf(n)>=0, c=document.createElement('button'), cor=x?'red':'teal';
+        c.type='button'; c.className='pill'; c.textContent=n;
+        c.style.cssText='cursor:pointer;font-family:var(--mono);background:var(--'+cor+'-dim);border-color:var(--'+cor+'-dim);color:var(--'+cor+');'+(x?'text-decoration:line-through;':'');
+        c.onclick=function(){ window.toggleDoca(i,n); };
+        g.appendChild(c);
+      });
+    });
+  }
+  setInterval(painel,500);
+})();
+</script>
+<script>
+/* ===== MOVER CARGA DE DOCA/ONDA (arrastar, digitar, desalocar): somente Nível 2 e Administrador ===== */
+(function(){
+  var MASTER='jeronimos@fastshop.com.br';
+  function low(s){ return String(s||'').trim().toLowerCase(); }
+  function tem(k,m){ var a=STATE&&STATE.config&&STATE.config[k]; return Array.isArray(a)&&a.some(function(x){ return x&&low(x.email)===m; }); }
+  function pode(){
+    var el=document.getElementById('userEmail'), m=low(el&&el.textContent);
+    return m===MASTER||tem('valAdmins',m)||(tem('perfisN2',m)&&!tem('perfisN1',m));
+  }
+  var ult=0;
+  ['aplicarDoca','removerAjusteDoca','mxMoverCarga','mxMoverReservaTS','mxDesalocar'].forEach(function(n){
+    var orig=window[n]; if(typeof orig!=='function') return;   /* orig já inclui a Trava da operação */
+    window[n]=function(){
+      if(!pode()){
+        if(Date.now()-ult>2000){ ult=Date.now(); toast('Mudança de doca: somente Nível 2 e Administrador.','err'); }
+        return false;
+      }
+      return orig.apply(this,arguments);
+    };
+  });
 })();
 </script>
 </body>
