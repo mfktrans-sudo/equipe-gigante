@@ -8793,6 +8793,9 @@ function calcular(){
     if(!(Number(c.q33)>0)){ var n33 = window.kcNfFilialDaPlaca('33', c.placa)||0; if(n33){ c.q33 = n33; add += n33; } }
     if(!(Number(c.q05)>0)){ var n05 = window.kcNfFilialDaPlaca('05', c.placa)||0; if(n05){ c.q05 = n05; add += n05; } }
     if(add) c.qtd = (Number(c.qtd)||0) + add; }); }catch(e){ console.warn('Saída: notas 33/05 não somadas', e); }
+  /* CARGAS TS: placa da base TS sem carga na lista também gera saída. CARGA = doca; duas lojas = as duas identificações.
+     Entra depois das somas de NF acima para não contar em dobro a QTD NF da própria base TS. */
+  cargasTS(progMap, porPlaca).forEach(function(c){ cargas.push(c); porPlaca[norm(c.placa)] = c; });
   /* Fonte das coletas: o Kit_Coletas enviado nesta aba (se houver); senão, as coletas da aba 3 · Coleta (ORM já ligada à placa pelo Tipo de Residência).
      NFDV, em ordem: coluna do Kit -> planilha de Coletas enviada aqui (por ORM) -> planilha de Coletas da aba 3 (por ORM). */
   var vivas = kcVivas(), nfdvAba3 = {};
@@ -8819,6 +8822,39 @@ function calcular(){
     alvo.coletas.push(c);
   });
   return {cargas:cargas, sem:sem, regs:regs, total:fonte.length, semNfdv:semNfdv, origem:(usaAba3 ? 'aba3' : (S.coletas.length ? 'kit' : ''))};
+}
+
+/* ---------- cargas TS ---------- */
+function cargasTS(progMap, jaTem){
+  var out = [];
+  try{
+    if(typeof STATE==='undefined' || !(STATE.ts && STATE.ts.length)) return out;
+    var m = tsMapaPorPlaca();
+    Object.keys(m).forEach(function(k){
+      var e = m[k], nk = norm(e.placa);
+      if(jaTem[nk]) return;   /* VM + TS: já tem formulário */
+      var p = progMap[nk] || null;
+      var rot = rotuloTransp((p && p.transp) || cadastroTransp(e.placa));
+      var nome = !rot ? 'TS' : (/(^|[ +])TS( |$)/.test(rot) ? rot : rot+' TS');
+      var ids = e.lojas.length>1 ? e.lojas.map(function(l){ return nome+' - '+l; }) : [nome];
+      var qtd = 0, mot = '';
+      e.linhas.forEach(function(l){ qtd += parseInt(l.qtdNF,10)||0; if(!mot) mot = l.motorista||''; });
+      var pres = []; e.pre05.concat(e.presOutros).forEach(function(v){ if(pres.indexOf(v)<0) pres.push(v); });
+      var fast = rot==='FASTSHOP', preencher = fast || S.opts.terceiros;
+      var doca = e.doca==null ? '' : e.doca;
+      out.push({soTS:true, seq:doca, seqs:[doca], placa:e.placa, prerom:pres.join('/'), qtd:qtd, q33:null, q05:null, qtdD0:null,
+        transp:ids.join(' / '), transpIds:ids, fast:fast, regiao:p ? p.regiao : '', naProg:!!p,
+        motorista: preencher ? ((p&&p.motorista)||mot) : '', rg: preencher ? ((p&&p.rg)||'') : '',
+        placaVeic: preencher ? e.placa : '', coletas:[]});
+    });
+    out.sort(function(a,b){ return (Number(a.seq)||1e9)-(Number(b.seq)||1e9) || a.placa.localeCompare(b.placa); });
+  }catch(e){ console.warn('Saída: não consegui montar as cargas TS', e); return []; }
+  return out;
+}
+/* transportadora de carga TS: uma linha por loja, com a letra reduzida para caber */
+function linhasTS(c, larg, max){
+  var n = Math.max.apply(null, c.transpIds.map(function(t){ return t.length; }));
+  return {html:c.transpIds.map(esc).join('<br>'), size:Math.max(9, Math.min(max, Math.floor(larg/(n*0.56)), c.transpIds.length>1 ? Math.floor(38/c.transpIds.length) : max))};
 }
 
 /* ---------- formulário (layout da folha impressa, medidas tiradas da foto) ---------- */
@@ -8850,6 +8886,7 @@ function campo(rotulo, rEdge, y, l1, l2){ return T(rEdge,y,rotulo,{size:14.5,al:
 
 /* VM + TS: mesma regra do mapa de docas (placa na base TS, ou reserva TS no mesmo campo doca/onda). Muda só o nome impresso na folha. */
 function transpFolha(c){
+  if(c.soTS) return c.transp;
   var ts = false;
   try{
     if((STATE.ts||[]).length){
@@ -8868,7 +8905,9 @@ function transpFolha(c){
 function formHTML(c, dataStr){
   var h = '', transp = transpFolha(c);
   h += T(196,203,'PLACA',{size:27,b:1,al:'c',w:200}) + X(112,226,278,278,esc(c.placa),{size:30,bw:3});
-  h += T(884,199,esc(transp),{size:29,b:1,al:'c',w:300,u:1});
+  if(c.soTS){ var tt = linhasTS(c, 300, 29);
+    h += '<div class="csf-t" style="left:'+(734-OX)+'px;top:'+(182-OY)+'px;width:300px;text-align:center;font-weight:700;text-decoration:underline;line-height:1.15;font-size:'+tt.size+'px">'+tt.html+'</div>';
+  } else h += T(884,199,esc(transp),{size:29,b:1,al:'c',w:300,u:1});
   h += '<img src="'+LOGO+'" style="position:absolute;left:'+(445-OX)+'px;top:'+(212-OY)+'px;width:187px;height:86px;object-fit:contain" alt="">';
   h += T(966,278,'CARGA',{size:19,b:1,al:'c',w:160}) + X(889,291,1041,328,esc(c.seq),{size:24});
   h += T(197,321,'Alteração De Placa',{size:14,b:1,al:'c',w:200}) + X(113,333,278,369,'',{});
@@ -8918,7 +8957,7 @@ function formHTML(c, dataStr){
     if(b) h += T(468,y2,esc(b.nfdv),{size:15,al:'c',w:80}) + T(546,y2,esc(b.orm),{size:15,al:'c',w:70});
   }
   h += T(853,1301,'PLACA',{size:20,b:1,al:'c',w:200}) + X(734,1317,971,1359,esc(c.placa),{size:25,bw:2});
-  h += T(853,1393,'TRANSPORTADORA',{size:16.5,b:1,al:'c',w:260}) + X(734,1407,972,1451,esc(transp),{size:25,bw:2});
+  h += T(853,1393,'TRANSPORTADORA',{size:16.5,b:1,al:'c',w:260}) + (c.soTS ? X(734,1407,972,1451,'<div style="text-align:center;line-height:1.1">'+linhasTS(c,230,25).html+'</div>',{size:linhasTS(c,230,25).size,bw:2}) : X(734,1407,972,1451,esc(transp),{size:25,bw:2}));
   return '<div class="csf-sheet"><div class="csf-form">'+h+'</div></div>';
 }
 function dataForm(){ return dataBR(S.opts.data) || dataBR(hojeISO()); }
@@ -9000,6 +9039,7 @@ window.csRender = function(){
   CALC.cargas.forEach(function(c,k){
     if(filtro && norm(c.placa+' '+c.seqs.join(' ')).indexOf(filtro)<0) return;
     var avisos = (c.naProg ? '' : ' <span class="badge alert" title="Placa não encontrada na Programação">sem programação</span>');
+    if(c.soTS) avisos += ' <span class="badge neutral" title="Carga TS: o número da carga é a doca">TS</span>' + (c.seq==='' ? ' <span class="badge alert">sem doca</span>' : '');
     rows += '<tr class="cs-row'+(S.sel===k?' sel':'')+'" onclick="csSel('+k+')">'+
       '<td>'+esc(c.seqs.length>1 ? c.seqs.join(' / ') : c.seq)+'</td><td><b>'+esc(c.placa)+'</b>'+avisos+'</td><td>'+esc(c.transp||'—')+(c.fast?' <span class="badge filial">VM</span>':'')+'</td>'+
       '<td>'+esc(c.prerom||'—')+'</td><td>'+esc(c.qtd||'—')+'</td><td>'+esc(c.motorista||'')+'</td><td>'+esc(c.regiao||'—')+'</td>'+
