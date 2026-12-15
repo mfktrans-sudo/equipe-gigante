@@ -6875,6 +6875,7 @@ const REL_CSS = '.rel-sheet{background:#fff;color:#000;font-family:Calibri,Carli
 function relNorm(s){ return String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toUpperCase(); }
 function relTxt(v){ return String(v==null?'':v).replace(/\s+/g,' ').trim(); }
 function relFil(id){ const t=relTxt(id), m=t.match(/^([A-Z0-9]{2})\d+U[A-Z0-9]$/i); return m ? m[1].toUpperCase() : ''; }
+function relSerie(id){ const t=relTxt(id), m=t.match(/^[A-Z0-9]{2}\d+U([A-Z0-9])$/i); return m ? m[1].toUpperCase() : ''; }   /* série do ID Pedido (D0009521U1 -> 1); série 1 = coleta */
 function relNF(id){ const t=relTxt(id), m=t.match(/^[A-Z0-9]{2}(\d+)U[A-Z0-9]$/i); return m ? m[1] : t; }
 function relCEP(v){
   let d=String(v==null?'':v).replace(/\D/g,'');
@@ -6902,7 +6903,7 @@ function relParse(m2){
   for(let i=h+1;i<m2.length;i++){
     const r=m2[i]||[], placa=relTxt(r[iPl]); if(!placaKey(placa)) continue;
     const sq=parseInt(String(r[iSq]==null?'':r[iSq]).replace(/\D/g,''),10);
-    out.push({ placa:placa.toUpperCase(), pk:placaKey(placa), seq:isNaN(sq)?99999:sq, nf:relNF(r[iId]), fil:relFil(r[iId]), nome:relTxt(at(r,iNo)), end:relTxt(at(r,iEn)), cep:relCEP(at(r,iCp)), data:relData(at(r,iDt)), transp:relTxt(at(r,iTr)) });
+    out.push({ placa:placa.toUpperCase(), pk:placaKey(placa), seq:isNaN(sq)?99999:sq, nf:relNF(r[iId]), fil:relFil(r[iId]), ser:relSerie(r[iId]), nome:relTxt(at(r,iNo)), end:relTxt(at(r,iEn)), cep:relCEP(at(r,iCp)), data:relData(at(r,iDt)), transp:relTxt(at(r,iTr)) });
   }
   return out;
 }
@@ -11439,7 +11440,7 @@ function nfsDaLista(a){
 function modelo(){
   var itens=[]; try{ itens=pCargasNumeradas(); }catch(e){}
   var fl=(STATE.folhas&&STATE.folhas.rows)||[], fm={}; fl.forEach(function(r){ fm[nk(r.placa)]=r; });
-  var rel={}; try{ (REL.rows||[]).forEach(function(r){ var o=(rel[r.pk]=rel[r.pk]||{}); if(!r.fil || rfFilMatch(r.fil)) o[r.nf]=1; }); }catch(e){}   /* filial marcada: só as NFs dessa filial (prefixo do ID Pedido); linhas antigas sem filial continuam contando */
+  var rel={}; try{ (REL.rows||[]).forEach(function(r){ var o=(rel[r.pk]=rel[r.pk]||{}); if(String(r.ser||'')==='1') return;   /* Série 1 = coleta, não é nota (mesma regra da folha de saída) */ if(!r.fil || rfFilMatch(r.fil)) o[r.nf]=1; }); }catch(e){}   /* filial marcada: só as NFs dessa filial (prefixo do ID Pedido); linhas antigas sem filial continuam contando */
   var ts={}; (STATE.ts||[]).forEach(function(t){ var k=nk(t.placa), e=ts[k]||(ts[k]={vol:0,nf:0}); e.vol+=num(t.volumes); e.nf+=num(t.qtdNF); });
   var ini=parseInt((document.getElementById('rfIni')||{}).value,10);
   return itens.map(function(it,i){
