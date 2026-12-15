@@ -1831,6 +1831,54 @@ gdnCarregarReserva();
    gdn_docas/diaAtual {op, ciclo, resetHora}. "Novo dia" ou o horário configurado criam uma operação nova (id novo), apagam a antiga
    e todos os computadores abertos limpam a tela e seguem a operação nova.
    ========================================================= */
+/* =========================================================
+   SINCRONIZAÇÃO ENTRE USUÁRIOS — PARÂMETROS
+   telaLocal: o que chega dos outros usuários atualiza os dados, mas NÃO mexe na tela de quem está usando
+              (mantém a rolagem, os filtros/seleções e o campo em edição; a aba aberta continua a mesma).
+   mesclar:   módulos gravados por mesclagem campo a campo (3 vias): dois usuários criando romaneios ao mesmo tempo
+              não se sobrescrevem — cada um mantém o que digitou e recebe o que o outro digitou, em tempo real.
+   camposCompartilhados: campos da tela que fazem parte dos dados do dia (não são devolvidos ao valor local).
+   ========================================================= */
+const GDN_SYNC = window.GDN_SYNC = {
+  telaLocal: true,
+  mesclar: ['romaneio'],
+  camposCompartilhados: ['rfIni','diaResetHora']
+};
+function gdnEq(a,b){ return JSON.stringify(a) === JSON.stringify(b); }
+function gdnObj(x){ return !!x && typeof x === 'object' && !Array.isArray(x); }
+function gdnMesclar3(base, loc, rem){   /* base = última versão sincronizada, loc = deste computador, rem = do banco */
+  if(!gdnObj(loc) || !gdnObj(rem)) return gdnEq(loc, base) ? rem : loc;
+  base = gdnObj(base) ? base : {};
+  const out = {};
+  new Set(Object.keys(loc).concat(Object.keys(rem), Object.keys(base))).forEach(k=>{
+    const L = k in loc, R = k in rem, B = k in base;
+    if(L && R) out[k] = gdnMesclar3(base[k], loc[k], rem[k]);
+    else if(L){ if(!B || !gdnEq(loc[k], base[k])) out[k] = loc[k]; }      /* criado/alterado aqui; se o outro apagou e aqui não mudou, fica apagado */
+    else if(R){ if(!B || !gdnEq(rem[k], base[k])) out[k] = rem[k]; }      /* criado/alterado lá; se aqui apagou e lá não mudou, fica apagado */
+  });
+  return out;
+}
+function gdnTelaLocal(fn){   /* roda fn (que redesenha com dados de outro usuário) preservando a tela local */
+  if(!(window.GDN_SYNC && GDN_SYNC.telaLocal)){ fn(); return; }
+  const SEL_ROL = '.table-wrap,[style*="overflow"],.view,main', ae = document.activeElement, comp = GDN_SYNC.camposCompartilhados || [];
+  const campos = [], rol = [], els0 = Array.from(document.querySelectorAll(SEL_ROL));
+  document.querySelectorAll('select[id],input[id],textarea[id]').forEach(e=>{
+    if(e===ae || e.closest('table') || comp.indexOf(e.id)>=0 || /^(file|button|submit)$/.test(e.type)) return;
+    campos.push([e.id, (e.type==='checkbox'||e.type==='radio') ? e.checked : e.value, e.type]);
+  });
+  els0.forEach((e,i)=>{ if(e.scrollTop || e.scrollLeft) rol.push([e.id||'', i, e.scrollTop, e.scrollLeft]); });
+  const sx = window.scrollX, sy = window.scrollY;
+  try{ fn(); }
+  finally{
+    try{
+      campos.forEach(c=>{ const e = document.getElementById(c[0]); if(!e || e===document.activeElement) return;
+        if(c[2]==='checkbox'||c[2]==='radio'){ if(e.checked!==c[1]) e.checked = c[1]; } else if(e.value!==c[1]){ const v = e.value; e.value = c[1]; if(e.value!==c[1]) e.value = v; } });
+      const els1 = Array.from(document.querySelectorAll(SEL_ROL));
+      rol.forEach(r=>{ const e = (els1.length===els0.length ? els1[r[1]] : null) || (r[0] ? document.getElementById(r[0]) : null); if(e){ e.scrollTop = r[2]; e.scrollLeft = r[3]; } });
+      if(window.scrollX!==sx || window.scrollY!==sy) window.scrollTo(sx, sy);
+    }catch(e){}
+  }
+}
 const GDN_DIA_CAMPOS = ['cargas','presOrfaos','alocacao','ondaStatus','iscas','iscaLote','folhas','folhasArqs','ts','prioReg'];
 const gdnDia = window.gdnDia = {
   op:null, pronto:false, mods:{}, nuvem:null, _t:{}, _ult:{}, _pend:{}, _env:{}, _rt:{}, _tl:{},
@@ -1847,10 +1895,16 @@ const gdnDia = window.gdnDia = {
     this._env[nome] = true;
     try{
       if(this._ult[nome] === undefined && this.mods[nome].tem && !this.mods[nome].tem()) return;   /* nunca sincronizado e vazio: não cria registro vazio na nuvem */
-      const json = JSON.stringify(this.mods[nome].get());
+      let dados = this.mods[nome].get(), json = JSON.stringify(dados), m = null; const antes = JSON.parse(json);
       if(json === this._ult[nome]) return;
+      if(this._mescla(nome)){   /* outro usuário gravou desde a última versão que temos: junta o que ele fez com o que foi feito aqui */
+        m = await this._mesclarRemoto(nome, dados);
+        if(m){ dados = m.dados; json = JSON.stringify(dados); this._tl[nome] = m.remT;
+          if(json === m.remJson){ this._ult[nome] = json; this._aplicarTela(nome, dados, antes); return; } }
+      }
       const t = await this.nuvem.gravar(this.op, nome, json);
       this._ult[nome] = json; if(t) this._tl[nome] = t;
+      if(m) this._aplicarTela(nome, dados, antes);
       this.status('☁ Dados do dia salvos no Firebase às '+new Date().toLocaleTimeString('pt-BR')+' (operação '+this.op+').');
     }catch(e){
       console.error('Dia no Firebase (gravar '+nome+')', e);
@@ -1876,8 +1930,13 @@ const gdnDia = window.gdnDia = {
       if(esp < 20000 && a && a.matches && !(api.podeAplicar && api.podeAplicar(a)) && a.matches('textarea,input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=file]):not([type=submit])')){
         this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+1500), 1500); return;
       }
+      const baseAnt = (()=>{ try{ return this._ult[nome] ? JSON.parse(this._ult[nome]) : {}; }catch(e){ return {}; } })();
       this._ult[nome] = rec.json;
-      api.set(JSON.parse(rec.json));
+      if(this._mescla(nome)){
+        const rem = JSON.parse(rec.json), loc = api.get();
+        if(!(rem && loc && rem.dia !== loc.dia)){ const mer = gdnMesclar3(baseAnt, loc, rem); this._aplicarTela(nome, mer); if(!gdnEq(mer, rem)) this.salvar(nome); return; }
+      }
+      gdnTelaLocal(()=>api.set(JSON.parse(rec.json)));
     }catch(e){ console.error('Dia no Firebase (tempo real '+nome+')', e); if(esp < 6000){ clearTimeout(this._rt[nome]); this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+2000), 2000); } }
   },
   /* rede de segurança: a cada 30 s confere (só o cabeçalho de cada módulo) se o banco tem uma versão que este computador ainda não recebeu */
@@ -1890,6 +1949,25 @@ const gdnDia = window.gdnDia = {
         if(t && t !== this._tl[nome]) this._remoto(nome);
       }catch(e){}
     }
+  },
+  _mescla(nome){ return !!(window.GDN_SYNC && GDN_SYNC.mesclar && GDN_SYNC.mesclar.indexOf(nome) >= 0); },
+  async _mesclarRemoto(nome, local){
+    try{
+      const t = await this.nuvem.lerT(this.op, nome);
+      if(!t || t === this._tl[nome]) return null;                   /* ninguém gravou depois da última versão que temos */
+      const rec = await this.nuvem.ler(this.op, nome); if(!rec || !rec.json) return null;
+      const rem = JSON.parse(rec.json);
+      if(rem && local && rem.dia !== local.dia) return null;        /* outro dia: não mistura */
+      let base = {}; try{ if(this._ult[nome]) base = JSON.parse(this._ult[nome]); }catch(e){}
+      return {dados: gdnMesclar3(base, local, rem), remJson: rec.json, remT: rec.t};
+    }catch(e){ return null; }
+  },
+  _aplicarTela(nome, dados, antes){   /* coloca na tela o resultado da mesclagem, sem perder o que foi digitado enquanto isso */
+    const api = this.mods[nome]; if(!api) return;
+    let fin = dados; const cur = api.get();
+    if(antes !== undefined && !gdnEq(cur, antes)) fin = gdnMesclar3(antes, cur, dados);
+    if(!gdnEq(fin, cur)) gdnTelaLocal(()=>api.set(JSON.parse(JSON.stringify(fin))));
+    if(!gdnEq(fin, dados)) this.salvar(nome);
   },
   async _aplicar(nome){   /* o que está no Firebase vale; se ainda não há nada lá, sobe o que existe neste computador */
     const api = this.mods[nome]; if(!api || !this.nuvem) return;
