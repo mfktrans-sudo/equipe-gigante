@@ -1841,7 +1841,7 @@ gdnCarregarReserva();
    ========================================================= */
 const GDN_SYNC = window.GDN_SYNC = {
   telaLocal: true,
-  mesclar: ['romaneio'],
+  mesclar: ['romaneio','estado','coleta','saida'],
   camposCompartilhados: ['rfIni','diaResetHora']
 };
 function gdnEq(a,b){ return JSON.stringify(a) === JSON.stringify(b); }
@@ -8030,7 +8030,7 @@ async function upFinalizar(d){
   while(d.tl && g && (g._tl.estado || 0) < d.tl && Date.now() < ate) await new Promise(r => setTimeout(r, 400));   /* espera os dados do dia chegarem */
   upMostrar(upNome(d.email) + ' terminou de carregar' + (d.rot ? ' — ' + d.rot : ''), 100, 'Concluído.');
   setTimeout(upOcultar, 700);
-  if(d.pulou){ try{ window.switchTab('painel'); }catch(e){} }       /* igual a quem fez o carregamento: vai direto para a Lista de Carga */
+  if(d.pulou && !(window.GDN_SYNC && GDN_SYNC.telaLocal)){ try{ window.switchTab('painel'); }catch(e){} }       /* só quem fez o carregamento vai para a Lista de Carga; os demais ficam na tela em que estão (os dados são atualizados em tempo real) */
 }
 function upEscutar(){
   if(upUnsub) return; upPrimeiro = true;
