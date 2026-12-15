@@ -537,6 +537,9 @@
   .desc-titulo::after{content:"  ⓘ";font-size:.8em;font-weight:400;opacity:.55;}
   .desc-titulo:hover::after{opacity:1;}
   .desc-titulo.desc-aberta::after{content:"  ⓘ ▴";opacity:1;}
+/* CARGA, VOLUMES e NFs do painel do Romaneio: só digitar ou colar (sem rolagem do mouse nem setinhas alterando o valor) */
+#rfpCarga,#rfpVol,#rfpNfs{-moz-appearance:textfield;appearance:textfield}
+#rfpCarga::-webkit-inner-spin-button,#rfpCarga::-webkit-outer-spin-button,#rfpVol::-webkit-inner-spin-button,#rfpVol::-webkit-outer-spin-button,#rfpNfs::-webkit-inner-spin-button,#rfpNfs::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 </style>
 </head>
 <body>
@@ -1347,11 +1350,11 @@
         <style>#rfPainel label,#rfPainel .rfp-b{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:700;text-align:center;letter-spacing:.04em}#rfPainel input{width:100%;box-sizing:border-box;text-align:center;font-size:16px;font-weight:700;padding:6px}#rfPainel .rfp-l{display:flex;flex-direction:row;gap:10px;align-items:flex-end}#rfPainel .rfp-l label.rfp-c{flex:0 0 70px}#rfPainel .rfp-l .rfp-b{flex:1}#rfPainel .rfp-fack{background:#ffeb3b;color:#000;font-weight:800;font-size:18px;padding:8px 10px;border:1px solid #b8a600;border-radius:6px;cursor:pointer}</style>
         <style>#rfFil{display:flex;flex-direction:column;gap:6px}#rfFil .rff-t{font-size:11px;font-weight:700;text-align:center;letter-spacing:.04em}#rfFil .rff-b{display:flex;gap:4px}#rfFil button{flex:1;min-width:0;padding:8px 2px;font-weight:800;font-size:12px;border:1px solid var(--line);border-radius:6px;cursor:pointer;background:var(--bg-2,transparent);color:inherit}#rfFil button.on{background:#ffeb3b;color:#000;border-color:#b8a600}#rfFil .rff-i{font-size:11px;text-align:center;color:var(--text-2)}</style>
         <div id="rfFil"><div class="rff-t">FILIAL DO ROMANEIO</div><div class="rff-b"></div><div class="rff-i"></div><div class="rff-img"></div></div>
-        <label>CARGA<input id="rfpCarga" type="number" min="1" oninput="rfpCargaLive(this.value)" onchange="rfpCarga(this.value)"></label>
+        <label>CARGA<input id="rfpCarga" type="number" min="1" onwheel="this.blur()" onkeydown="if(event.key==='ArrowUp'||event.key==='ArrowDown')event.preventDefault()" oninput="rfpCargaLive(this.value)" onchange="rfpCarga(this.value)"></label>
         <button id="rfOfBtnTopo" class="primary" disabled onclick="rfOfCopiar()">📋 Copiar para o GAN</button>
         <label>ROMANEIO<input id="rfpRom" oninput="rfpSet('rom',this.value)"></label>
-        <label>QUAT. VOLUMES<input id="rfpVol" type="number" min="0" oninput="rfpSet('volBase',this.value)"></label>
-        <label>TOTAL DE NFs<input id="rfpNfs" type="number" min="0" oninput="rfpSet('nfs',this.value)"></label>
+        <label>QUAT. VOLUMES<input id="rfpVol" type="number" min="0" onwheel="this.blur()" onkeydown="if(event.key==='ArrowUp'||event.key==='ArrowDown')event.preventDefault()" oninput="rfpSet('volBase',this.value)"></label>
+        <label>TOTAL DE NFs<input id="rfpNfs" type="number" min="0" onwheel="this.blur()" onkeydown="if(event.key==='ArrowUp'||event.key==='ArrowDown')event.preventDefault()" oninput="rfpSet('nfs',this.value)"></label>
         <label>VALOR (R$)<input id="rfpVal" placeholder="0,00" oninput="rfpSet('valor',this.value)"></label>
         <div class="rfp-l"><div class="rfp-b">IMPRIMIR<button class="rfp-fack" onclick="rfImprimirFack()">FACK</button></div>
           <label class="rfp-c">CÓPIAS<input id="rfpCop" type="number" min="1" max="20" value="1"></label></div>
@@ -1368,10 +1371,11 @@
         #rfOf .rfo-a input{width:auto}#rfOf .rfo-p{white-space:pre-wrap;font:11px/1.3 monospace;max-height:220px;overflow:auto;margin:4px 0 0}</style>
       </div>
     </div>
-    <div id="rfIncBar" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+    <div id="rfIncBar" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;" ondragover="rfIncDragOver(event)" ondragleave="rfIncDragLeave(event)" ondrop="rfIncDrop(event)">
       <input type="file" id="rfIncFile" accept=".xlsx,.xls,.xlsm,.csv" style="display:none" onchange="rfIncArquivo(this)">
       <input type="file" id="rfIncImg" accept="image/*" multiple style="display:none" onchange="rfIncImagem(this)">
       <button class="small" style="font-weight:700" onclick="document.getElementById('rfIncFile').click()" title="Excel com as INCLUSÕES: lê PLACA, PRÉ e NF. O PRÉ entra na linha da carga de mesma placa (como outra filial) e as NFs são contadas por placa.">📎 Anexar Excel de INCLUSÕES</button>
+      <button class="small" style="font-weight:700" onclick="document.getElementById('rfIncImg').click()" title="Suba a imagem da tabela de inclusões (FILIAL, SERIE, NF, PLACA, SEQUENCIA, MOTIVO, Pré) ou arraste-a para esta barra. Também dá para colar com Ctrl+V.">🖼 Anexar IMAGEM de INCLUSÕES</button>
       <button class="small danger" onclick="rfIncLimpar()" title="Remove só os PRÉs/NFs de inclusão anexados">Limpar inclusões</button>
       <span id="rfIncInfo" class="desc" style="font-size:12px"></span>
     </div>
@@ -11283,7 +11287,18 @@ document.addEventListener('DOMContentLoaded',function(){
 var LIN = ["FAST SHOP                                                                                                                        FL.00001", "GAN-{hora}                                                                                                                     {data}", "                                                          COMPROVANTE DE ENTREGA", "User: {user}                                                                                                                    EMP: 1                   ", "                                                          FILIAL CD CAJAMAR II                                       Romaneio N. : {rom}", "NF---- GUIA COD.PRODUTO--- DESCRICAO--------------------- EMB VOL DESEMBALADO -----------------PROTOCOLO DE ENTREGA----------------------                                                                                                                                                            ", "", "", "                                                                                                                                                            ", " ----------------------------------------------------------------------------------------------------------------------------------------", "                                                                                                                                                            ", " Total de Volumes neste Romaneio: {vol}            Total de NF(S):  {nfs}                Valor Total das NF(S): R$  {valor}", "              ", " ----------------------------------------------------------------------------------------------------------------------------------------        ", "  ", "                                                                                                                                                         ", "                                                                                                                                                            Emitente: FAST SHOP S.A. ROD. ANHANGUERA S/N KM 37,5 PARTE B8,CAJAMAR,SP-Tel.:-CNPJ:043.708.379/0108-30 IE:241.042.943.117                            ", "                                                                                                                                                            ", "TRANSPORTADORA: {transp}- VEICULO PLACA:{placa}- MOTORISTA: {mot} RG:{rg}", "                                                                                                                                                            ", "O motorista citado acima, Declara sob as penas da Lei, que recebeu o conteudo das Notas Fiscais acima, o correspondente conteudo para                      ", "  efetivo transporte contratado nesta data.                                                                                                               ", "                                                                                                                                                            ", " Sao Paulo;{data}                                                                                                                                        ", "                                                                                                                                                            ", "  ______________________________     ______________________________     ______________________________                                                      ", "  {motc}            Conferente 1: {c1}Ajudante 1: {a1}", "                                                                                                                                                            ", "  ______________________________     ______________________________     ______________________________                                                      ", "         Conferente 2: .                    Conferente 3: .                     Ajudante 3: {a3}"];
 var KOV='gdn_rf_ov_v1', KUS='gdn_rf_user_v1', OV={}, OFF={}, SEL=null, IMP={};   /* IMP: cargas (chave = placa) em que o IMPRIMIR já foi apertado — contador ROM */
 /* ---------- filial do romaneio: CAJ 01 (cód. 33) · D0 · CJ 5 (cód. 05). Sem nenhuma marcada, funciona como antes (todos os PRÉs). ---------- */
-var FILIAIS_BTN=[{rot:'CAJ 01',cod:'33'},{rot:'D0',cod:'D0'},{rot:'CJ 5',cod:'05'},{rot:'INCL',cod:'INCL'}], FIL='';
+var FILIAIS_BTN=[{rot:'CAJ 01',cod:'33'},{rot:'D0',cod:'D0'},{rot:'CJ 5',cod:'05'},{rot:'INCL',cod:'INCL'}], FIL='', INCF='';
+/* INCL exige escolher junto a FILIAL das inclusões (CAJ 01, D0 ou CJ 5): a mesma carga recebe inclusões de filiais diferentes, cada uma com seu PRÉ/NFs/romaneio */
+function incPfx(){ return 'i'+(INCF||'')+'_'; }
+function incSemFil(){ return FIL==='INCL' && !INCF; }
+function incAvisoFil(){ toast('Com INCL, escolha também a FILIAL (CAJ 01, D0 ou CJ 5).','err'); }
+function incDaFilial(o){   /* {pre,nfs} das inclusões da filial escolhida; arquivo sem coluna de filial: usa tudo */
+  var f=o&&o.inc_fil, tem=f && Object.keys(f).some(function(x){ return x; });
+  if(!tem) return {pre:(o&&o.inc_pre||[]).map(String), nfs:(o&&o.inc_nfs)||0};
+  var e=f[INCF]; return {pre:((e&&e.pre)||[]).map(String), nfs:(e&&e.nfs)||0};
+}
+window.rfIncFil=function(){ return INCF; };
+window.rfIncPres=function(o){ return INCF ? incDaFilial(o).pre : []; };
 function normF(c){ c=String(c==null?'':c).trim().toUpperCase(); if(/^D-?0$/.test(c)) return 'D0'; if(/^\d+$/.test(c)) return c.padStart(2,'0'); return c; }
 /* envio rápido (~0,4 s) do registro 'romaneio' do dia (digitados, contador de impressos, 1º romaneio). Carga/filial selecionadas NÃO são replicadas: cada usuário tem a sua */
 function selSync(){ try{ var g=window.gdnDia; if(!g || window.__GDN_RESETANDO) return; g.salvar('romaneio'); clearTimeout(g._t.romaneio); g._t.romaneio=setTimeout(function(){ g._enviar('romaneio'); },400); }catch(e){} }
@@ -11293,14 +11308,19 @@ function rfImpMarca(ks){ var mudou=false; ks.forEach(function(k){ if(k && !IMP[k
 window.rfIniMudou=function(){ selSync(); rfRender(); };
 window.rfFilMatch=function(f){ return !FIL || normF(f)===FIL; };
 window.rfFilialSel=function(){ return FIL; };
-window.rfFilialSet=function(cod){ var c=document.getElementById('rfpCarga'), pend=(c&&!SEL)?c.value:''; FIL=(FIL===cod)?'':cod; selSync(); window.rfRender(); if(FIL && pend!==''){ window.rfpCarga(pend); } };
+window.rfFilialSet=function(cod){
+  var c=document.getElementById('rfpCarga'), pend=(c&&!SEL)?c.value:'';
+  if(FIL==='INCL' && cod!=='INCL'){ INCF=(INCF===cod)?'':cod; selSync(); window.rfRender(); if(INCF && pend!==''){ window.rfpCarga(pend); } return; }   /* INCL ativo: a filial é escolhida junto */
+  FIL=(FIL===cod)?'':cod; INCF=''; selSync(); window.rfRender(); if(FIL && pend!==''){ window.rfpCarga(pend); }
+};
 function rfFilBtns(){
   var el=document.getElementById('rfFil'); if(!el) return;
   var b=el.querySelector('.rff-b'), i=el.querySelector('.rff-i');
-  b.innerHTML=FILIAIS_BTN.map(function(f){ return '<button type="button" class="'+(FIL===f.cod?'on':'')+'" title="Filial '+f.cod+'" onclick="rfFilialSet(\''+f.cod+'\')">'+f.rot+'</button>'; }).join('');
+  b.innerHTML=FILIAIS_BTN.map(function(f){ return '<button type="button" class="'+((FIL===f.cod||(FIL==='INCL'&&INCF===f.cod))?'on':'')+'" title="Filial '+f.cod+'" onclick="rfFilialSet(\''+f.cod+'\')">'+f.rot+'</button>'; }).join('');
   var im=el.querySelector('.rff-img');
   if(im){ im.innerHTML = FIL==='INCL' ? '<button type="button" onclick="document.getElementById(\'rfIncImg\').click()" title="Suba (ou cole com Ctrl+V) a imagem da tabela de inclusões: FILIAL, SERIE, NF, PLACA, SEQUENCIA, MOTIVO, Pré. A SEQUENCIA é o nº da carga; a placa vem da Lista de Carga." style="width:100%;flex:none">🖼 Subir imagem das inclusões</button><div id="rfImgSt" class="rff-i" style="margin-top:4px">'+esc(window.__rfImgTxt||'ou cole a imagem com Ctrl+V')+'</div>' : ''; }
-  i.textContent = FIL==='INCL' ? 'Usando só o PRÉ das inclusões (Excel anexado). Clique de novo para desmarcar' : FIL ? 'Usando só os PRÉs da filial '+(FILIAIS_BTN.filter(function(f){return f.cod===FIL;})[0]||{}).rot+' (clique de novo para desmarcar)' : 'Nenhuma marcada: usa todos os PRÉs da carga';
+  i.style.color = incSemFil() ? '#ff6b6b' : '';
+  i.textContent = FIL==='INCL' ? (INCF ? 'Usando só o PRÉ das inclusões da filial '+(FILIAIS_BTN.filter(function(f){return f.cod===INCF;})[0]||{}).rot+'. Clique em INCL de novo para desmarcar' : 'INCL: escolha também a FILIAL (CAJ 01, D0 ou CJ 5) das inclusões') : FIL ? 'Usando só os PRÉs da filial '+(FILIAIS_BTN.filter(function(f){return f.cod===FIL;})[0]||{}).rot+' (clique de novo para desmarcar)' : 'Nenhuma marcada: usa todos os PRÉs da carga';
 }
 try{ OV=JSON.parse(localStorage.getItem(KOV)||'{}')||{}; }catch(e){ OV={}; }
 /* carimbo do dia (mesmo critério do encerramento da operação: data de Brasília deslocada pela hora de encerramento). Dados de outro dia não são reaproveitados */
@@ -11346,17 +11366,19 @@ function modelo(){
   var ini=parseInt((document.getElementById('rfIni')||{}).value,10);
   return itens.map(function(it,i){
     var a=it.a, k=nk(a.placa), p=fm[k]||{}, o=OV[k]||{}, t=ts[k]||{vol:0,nf:0};
-    if(FIL==='INCL') o=Object.assign({},o,{rom:o.i_rom, volBase:o.i_volBase, nfs:o.i_nfs, valor:o.i_valor});   /* romaneio das INCLUSÕES é separado: nº, volumes, NFs e valor próprios (prefixo i_) */
+    var _ip=incPfx(); if(FIL==='INCL') o=Object.assign({},o,{rom:o[_ip+'rom'], volBase:o[_ip+'volBase'], nfs:o[_ip+'nfs'], valor:o[_ip+'valor']});   /* romaneio das INCLUSÕES é separado: nº, volumes, NFs e valor próprios (prefixo i_) */
     var alt=!!o.alt_placa; if(alt) p={mot:o.alt_mot||'',rg:o.alt_rg||'',transp:o.alt_transp||'',cpf:o.alt_cpf||''};   /* ALTERAÇÃO: placa/motorista/transportadora trocados pela frota */
     var pres=(FIL==='INCL'?[]:(a.pres||[])).filter(function(x){return rfFilMatch(x.filial);}).map(function(x){return x.preRomaneio;}).filter(Boolean);
     if(FIL!=='INCL' && !pres.length && !(FIL && (a.pres||[]).length)){ try{ pres=(tsInfoPlaca(a.placa).presOutros)||[]; }catch(e){} }
-    var incP=(o.inc_pre||[]).map(String);   /* PRÉs de inclusão (Excel anexado) desta placa */
+    var incP=(FIL==='INCL'?(INCF?incDaFilial(o).pre:[]):(o.inc_pre||[]).map(String));   /* PRÉs de inclusão (Excel anexado) desta placa */
     if(FIL==='INCL') pres=incP.slice(); else if(!FIL) incP.forEach(function(x){ if(pres.indexOf(x)<0) pres.push(x); });   /* sem filial marcada: entram na sequência, como outra filial */
-    var nNF=FIL==='INCL' ? (o.inc_nfs||0) : rel[placaKey(a.placa)] ? Object.keys(rel[placaKey(a.placa)]).length : t.nf;
+    var nNF=FIL==='INCL' ? (INCF?incDaFilial(o).nfs:0) : rel[placaKey(a.placa)] ? Object.keys(rel[placaKey(a.placa)]).length : t.nf;
     if(FIL!=='INCL' && !nNF && !rel[placaKey(a.placa)]) nNF=nfsDaLista(a);   /* sem Relação/TS: pré-preenche com as NFs da lista de carga (igual à folha de saída) */
     var doca=''; try{ var d=pDoca(a); if(d!=null&&d!==''&&!it.pend) doca=d+(a.onda?' - '+a.onda:''); }catch(e){}
     var transp=alt?(p.transp||''):(p.transp||a.transportadora||'');
-    var isca=temIsca(a.placa), vb=(o.volBase!=null&&o.volBase!=='')?String(o.volBase):'', volFin;
+    /* REGRA ISCA: FAKE da 33 sempre leva a isca. D0 e 05: se a carga tem PRÉ da 33, a isca ja consta na 33 (nao soma de novo); sem 33, soma a isca. */
+    var iscaJa33=(FIL==='D0'||FIL==='05')&&(a.pres||[]).some(function(x){ return normF(x&&x.filial)==='33'; });
+    var isca=temIsca(a.placa)&&!iscaJa33, vb=(o.volBase!=null&&o.volBase!=='')?String(o.volBase):'', volFin;
     if(vb!=='') volFin=num(vb)+(isca?1:0); else if(o.vol!=null&&o.vol!=='') volFin=o.vol; else volFin=(FIL==='INCL'?'':(t.vol||''));
     return { k:k, n:it.n, placa:plc(alt?o.alt_placa:a.placa), alt:alt, placaOrig:plc(a.placa), pre:pres.join('/'), doca:doca, mot:(p.mot||''), rg:(p.rg||''), transpNome:transp,
       cod:o.cod||(window.rfCodAuto?window.rfCodAuto(alt?o.alt_placa:a.placa,p):''), rom:o.rom!=null&&o.rom!==''?o.rom:'',
@@ -11419,17 +11441,19 @@ function rfpAtualiza(L){
 window.rfpCarga=function(v){
   var n=parseInt(v,10); if(isNaN(n)){ SEL=null; selSync(); rfRender(); return; }
   if(!FIL){ alert('Defina a FILIAL DO ROMANEIO (CAJ 01, D0, CJ 5 ou INCL) antes de informar o número da carga.'); return; }
+  if(incSemFil()){ alert('Com INCL, escolha também a FILIAL (CAJ 01, D0 ou CJ 5) antes de informar o número da carga.'); return; }
   var m=modelo().filter(function(x){return x.n===n;})[0];
   if(!m){ toast('Carga '+n+' não encontrada na Lista de Carga.','err'); return; }
   SEL=m.k; selSync(); rfRender();
 };
 window.rfpCargaLive=function(v){
   var n=parseInt(v,10); if(isNaN(n)) return;
-  if(!FIL) return;      /* sem filial: o aviso sai no onchange (rfpCarga), não a cada dígito */
+  if(!FIL || incSemFil()) return;      /* sem filial: o aviso sai no onchange (rfpCarga), não a cada dígito */
   var m=modelo().filter(function(x){return x.n===n;})[0]; if(!m) return;      /* sem aviso enquanto digita */
   SEL=m.k; selSync(); rfRender();
 };
 window.rfImprimirOriginal=function(){
+  if(incSemFil()){ incAvisoFil(); return; }
   var m=modelo().filter(function(x){return x.k===SEL;})[0];
   if(!m){ toast('Informe o número da carga.','err'); return; }
   var c=parseInt((document.getElementById('rfpCopO')||{}).value,10); if(isNaN(c)||c<1) c=1; if(c>20) c=20;
@@ -11442,6 +11466,7 @@ window.rfImprimirOriginal=function(){
 };
 window.rfpSet=function(c,v){ if(!SEL){ toast('Informe o número da carga primeiro.','err'); rfRender(); return; } rfSet(SEL,c,v); };
 window.rfImprimirFack=function(){
+  if(incSemFil()){ incAvisoFil(); return; }
   var m=modelo().filter(function(x){return x.k===SEL;})[0];
   if(!m){ toast('Informe o número da carga.','err'); return; }
   var c=parseInt((document.getElementById('rfpCop')||{}).value,10); if(isNaN(c)||c<1) c=1; if(c>20) c=20;
@@ -11454,7 +11479,7 @@ window.rfImprimirFack=function(){
 window.rfSel=function(k){ SEL=k; selSync(); rfRender(); };
 window.rfTog=function(k,on){ if(on) delete OFF[k]; else OFF[k]=true; };
 window.rfMarcar=function(on){ OFF={}; if(!on) modelo().forEach(function(m){ OFF[m.k]=true; }); rfRender(); };
-window.rfSet=function(k,c,v){ if(FIL==='INCL' && (c==='rom'||c==='volBase'||c==='nfs'||c==='valor')) c='i_'+c; (OV[k]=OV[k]||{})[c]=String(v).trim(); ov(); rfRender(); };
+window.rfSet=function(k,c,v){ if(FIL==='INCL' && (c==='rom'||c==='volBase'||c==='nfs'||c==='valor')){ if(!INCF){ incAvisoFil(); rfRender(); return; } c=incPfx()+c; } (OV[k]=OV[k]||{})[c]=String(v).trim(); ov(); rfRender(); };
 
 /* ---------- ALTERAÇÃO: troca de placa / motorista / transportadora pedida pela frota ----------
    A carga continua a mesma (a chave interna segue a placa original): romaneio, volumes, NFs, valor, PRÉ e doca não mudam.
@@ -11551,20 +11576,24 @@ window.rfAltAbrir=function(){
 /* ---------- INCLUSÕES: Excel com PLACA + PRÉ + NF. O PRÉ entra na linha da carga de mesma placa (como outra filial: botão INCL) e as NFs são contadas por placa.
    Fica em OV[placa].inc_pre / inc_nfs → salvo e replicado junto com os demais dados do dia (e apagado no Novo dia). ---------- */
 function ncab(s){ return String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
+function incFilNorm(v){ var t=String(v==null?'':v).trim().toUpperCase().replace(/\s+/g,''); if(!t) return ''; if(/^D-?[0O]$/.test(t)) return 'D0'; return normF(t); }
+/* grava na placa o detalhe por filial (inc_fil) — só quando o arquivo/imagem traz a filial */
+function incGravaFil(o,porFil){ var ks=Object.keys(porFil||{}).filter(function(x){ return x; }); if(!ks.length){ delete o.inc_fil; return; } o.inc_fil={}; ks.forEach(function(f){ o.inc_fil[f]={pre:porFil[f].pre,nfs:porFil[f].total}; }); }
 function incParse(sheets){
   var res={}, achou=false;
   sheets.forEach(function(aoa){
-    var hi=-1, cP=-1, cR=-1, cN=-1, cQ=-1;
+    var hi=-1, cP=-1, cR=-1, cN=-1, cQ=-1, cF=-1;
     for(var i=0;i<Math.min(aoa.length,40) && hi<0;i++){
-      var p=-1,r=-1,n=-1,q=-1;
+      var p=-1,r=-1,n=-1,q=-1,fl=-1;
       (aoa[i]||[]).forEach(function(v,j){
         var c=ncab(v); if(!c) return;
         if(p<0 && /placa/.test(c)) p=j;
         else if(r<0 && /^(pre|preromaneio)(\s|$)/.test(c)) r=j;
         else if(q<0 && /(qtd|quant)/.test(c) && /(nf|nota)/.test(c)) q=j;
         else if(n<0 && /(^|\s)(nf|nfs|nfe|nota|notas|documento|doc)(\s|$)/.test(c)) n=j;
+        else if(fl<0 && /^filial(\s|$)/.test(c)) fl=j;
       });
-      if(p>=0 && r>=0){ hi=i; cP=p; cR=r; cN=n; cQ=q; }
+      if(p>=0 && r>=0){ hi=i; cP=p; cR=r; cN=n; cQ=q; cF=fl; }
     }
     if(hi<0) return; achou=true;
     for(var i2=hi+1;i2<aoa.length;i2++){
@@ -11574,13 +11603,17 @@ function incParse(sheets){
       if(pre && e.pre.indexOf(pre)<0) e.pre.push(pre);
       if(cQ>=0) e.q+=num(row[cQ]);
       if(cN>=0){ var nf=String(row[cN]==null?'':row[cN]).trim(); if(nf) e.nf[nf]=1; } else e.n++;
+      var fk=cF>=0?incFilNorm(row[cF]):'', ef=(e.fil=e.fil||{})[fk]||(e.fil[fk]={pre:[],nf:{},n:0,q:0});   /* por filial (coluna FILIAL, se houver) */
+      if(pre && ef.pre.indexOf(pre)<0) ef.pre.push(pre);
+      if(cQ>=0) ef.q+=num(row[cQ]);
+      if(cN>=0){ var nf2=String(row[cN]==null?'':row[cN]).trim(); if(nf2) ef.nf[nf2]=1; } else ef.n++;
     }
   });
   if(!achou) return null;
-  Object.keys(res).forEach(function(k){ var e=res[k]; e.total=(e.q>0)?e.q:(Object.keys(e.nf).length||e.n); });
+  Object.keys(res).forEach(function(k){ var e=res[k]; e.total=(e.q>0)?e.q:(Object.keys(e.nf).length||e.n); Object.keys(e.fil||{}).forEach(function(f){ var g=e.fil[f]; g.total=(g.q>0)?g.q:(Object.keys(g.nf).length||g.n); }); });
   return res;
 }
-function incLimparOV(){ Object.keys(OV).forEach(function(k){ if(!OV[k]) return; delete OV[k].inc_pre; delete OV[k].inc_nfs; if(!Object.keys(OV[k]).length) delete OV[k]; }); }
+function incLimparOV(){ Object.keys(OV).forEach(function(k){ if(!OV[k]) return; delete OV[k].inc_pre; delete OV[k].inc_nfs; delete OV[k].inc_fil; if(!Object.keys(OV[k]).length) delete OV[k]; }); }
 window.rfIncArquivo=function(inp){
   var f=inp && inp.files && inp.files[0]; if(!f) return;
   var fr=new FileReader();
@@ -11594,7 +11627,7 @@ window.rfIncArquivo=function(inp){
       var pl=0, nfs=0, sem=[];
       Object.keys(r).forEach(function(pk){
         var key=byP[pk]; if(!key){ sem.push(plc(pk)); key=pk; }
-        var o=(OV[key]=OV[key]||{}); o.inc_pre=r[pk].pre; o.inc_nfs=r[pk].total; pl++; nfs+=r[pk].total;
+        var o=(OV[key]=OV[key]||{}); o.inc_pre=r[pk].pre; o.inc_nfs=r[pk].total; incGravaFil(o,r[pk].fil); pl++; nfs+=r[pk].total;
       });
       ov(); selSync(); rfRender();
       toast('Inclusões anexadas: '+pl+' placa(s) · '+nfs+' NF(s)'+(sem.length?' · sem carga na lista: '+sem.slice(0,6).join(', ')+(sem.length>6?'…':''):'')+'.', sem.length?'err':'ok');
@@ -11649,31 +11682,33 @@ function imgParse(text){
     if(i<0 || t.length<i+4) return;
     var pl=t[i+1], seq=t[i+2], pre=t[t.length-1];
     if(!/^[A-Z0-9]{6,8}$/.test(pl) || !/^\d{1,3}$/.test(seq) || !/^\d{4,7}$/.test(pre) || pre===t[i]) return;
-    out.push({nf:t[i], placa:nk(pl), seq:parseInt(seq,10), pre:pre});
+    out.push({nf:t[i], placa:nk(pl), seq:parseInt(seq,10), pre:pre, fil:(i>=1&&/^(\d{1,2}|D-?[0O])$/.test(t[0]))?incFilNorm(t[0]):''});   /* 1ª coluna = FILIAL */
   });
   return out;
 }
 function imgAplicar(rows){
   var L=modelo(), byN={}, byP={}; L.forEach(function(m){ byN[m.n]=m; byP[m.k]=m; byP[nk(m.placaOrig)]=m; });
-  var res={}, sem=[];
+  var res={}, sem=[], semFil=0;
   rows.forEach(function(r){
     var m=byN[r.seq]||byP[r.placa], key=m?m.k:null;
     if(!key){ sem.push('seq '+r.seq+' ('+plc(r.placa)+')'); key=r.placa; }
-    var e=res[key]||(res[key]={pre:[],nf:{},n:m?m.n:null});
+    var e=res[key]||(res[key]={pre:[],nf:{},n:m?m.n:null,fil:{}});
     if(e.pre.indexOf(r.pre)<0) e.pre.push(r.pre); e.nf[r.nf]=1;
+    var fk=r.fil||'', ef=e.fil[fk]||(e.fil[fk]={pre:[],nf:{}}); if(ef.pre.indexOf(r.pre)<0) ef.pre.push(r.pre); ef.nf[r.nf]=1; if(!fk) semFil++;
   });
   incLimparOV();   /* igual ao Excel: o novo envio substitui as inclusões anteriores */
   var ks=Object.keys(res), nfs=0;
-  ks.forEach(function(k){ var e=res[k], o=(OV[k]=OV[k]||{}); o.inc_pre=e.pre; o.inc_nfs=Object.keys(e.nf).length; nfs+=o.inc_nfs; });
+  ks.forEach(function(k){ var e=res[k], o=(OV[k]=OV[k]||{}); o.inc_pre=e.pre; o.inc_nfs=Object.keys(e.nf).length; nfs+=o.inc_nfs; var pf={}; Object.keys(e.fil).forEach(function(f){ pf[f]={pre:e.fil[f].pre,total:Object.keys(e.fil[f].nf).length}; }); incGravaFil(o,pf); });
   var prim=ks.filter(function(k){ return res[k].n!=null; })[0]; if(prim) SEL=prim;
   ov(); selSync(); rfRender();
   var resumo=ks.map(function(k){ var e=res[k]; return (e.n!=null?'Carga '+e.n:'sem carga')+' · '+plc(k)+' · PRÉ '+e.pre.join('/')+' · '+Object.keys(e.nf).length+' NF'; }).join('  |  ');
   imgTxt(resumo);
-  toast('Imagem lida: '+ks.length+' placa(s) · '+nfs+' NF(s)'+(sem.length?' · sem carga na lista: '+sem.join(', '):'')+'. Confira e clique em Copiar para o GAN.', sem.length?'err':'ok');
+  toast('Imagem lida: '+ks.length+' placa(s) · '+nfs+' NF(s)'+(sem.length?' · sem carga na lista: '+sem.join(', '):'')+(semFil?' · '+semFil+' linha(s) sem FILIAL identificada (não entram em nenhuma filial)':'')+'. Confira e clique em Copiar para o GAN.', (sem.length||semFil)?'err':'ok');
 }
 function imgProcessa(files){
   files=Array.prototype.slice.call(files||[]).filter(function(f){ return /^image\//.test(f.type); }); if(!files.length) return;
   if(FIL!=='INCL'){ FIL='INCL'; selSync(); rfRender(); }
+  if(!INCF){ imgTxt('Marque a FILIAL (CAJ 01, D0 ou CJ 5) e suba a imagem de novo.'); toast('Antes de subir a imagem, marque a FILIAL (CAJ 01, D0 ou CJ 5): é ela que define qual PRÉ da tabela será usado.','err'); return; }   /* sem filial marcada a ferramenta não sabe qual PRÉ buscar */
   imgTxt('Lendo imagem… (a 1ª vez baixa o leitor, pode levar alguns segundos)');
   imgLib().then(function(){ return window.Tesseract.createWorker('eng'); }).then(function(w){
     return w.setParameters({tessedit_pageseg_mode:'6', preserve_interword_spaces:'1'}).then(function(){
@@ -11687,6 +11722,16 @@ function imgProcessa(files){
   }).catch(function(e){ console.error('Inclusões (imagem)',e); imgTxt('Falha ao ler a imagem.'); toast('Não consegui ler a imagem (verifique a internet para baixar o leitor).','err'); });
 }
 window.rfIncImagem=function(inp){ var fs=inp&&inp.files; if(fs&&fs.length) imgProcessa(fs); try{ inp.value=''; }catch(e){} };
+/* arrastar a imagem para a barra de inclusões */
+function rfIncTemArq(ev){ return !!(ev.dataTransfer && Array.prototype.indexOf.call(ev.dataTransfer.types||[],'Files')>=0); }
+window.rfIncDragOver=function(ev){ if(!rfIncTemArq(ev)) return; ev.preventDefault(); ev.currentTarget.style.outline='2px dashed var(--amber,#f5a623)'; ev.currentTarget.style.outlineOffset='4px'; };
+window.rfIncDragLeave=function(ev){ if(ev.currentTarget.contains(ev.relatedTarget)) return; ev.currentTarget.style.outline=''; ev.currentTarget.style.outlineOffset=''; };
+window.rfIncDrop=function(ev){
+  ev.preventDefault(); ev.currentTarget.style.outline=''; ev.currentTarget.style.outlineOffset='';
+  var fs=Array.prototype.slice.call((ev.dataTransfer&&ev.dataTransfer.files)||[]).filter(function(f){ return /^image\//.test(f.type); });
+  if(!fs.length){ toast('Solte uma imagem (PNG, JPG…) da tabela de inclusões.','err'); return; }
+  imgProcessa(fs);
+};
 document.addEventListener('paste',function(ev){
   if(FIL!=='INCL') return; var v=document.getElementById('view-romaneiofack'); if(!v||!v.classList.contains('active')) return;
   var it=Array.prototype.slice.call((ev.clipboardData&&ev.clipboardData.items)||[]).filter(function(x){ return /^image\//.test(x.type); }); if(!it.length) return;
@@ -11714,6 +11759,7 @@ if(window.gdnDia) window.gdnDia.registrar('romaneio',{
 window.rfOV=function(){ return OV; };
 window.rfLimparCampos=function(){ if(!confirm('Limpar o painel de preenchimento (CARGA, ROMANEIO, VOLUMES, NFs, VALOR)?\n\nOs dados já digitados na tabela ficam salvos até o "Novo dia / Limpar operação".')) return; SEL=null; ['rfpCarga','rfpRom','rfpVol','rfpNfs','rfpVal'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; }); selSync(); rfRender(); };
 window.rfImprimir=function(){
+  if(incSemFil()){ incAvisoFil(); return; }
   var L=modelo().filter(function(m){return !OFF[m.k];});
   if(!L.length){ toast('Marque ao menos uma carga.','err'); return; }
   var w=window.open('','_blank'); if(!w){ toast('O navegador bloqueou a janela de impressão. Libere pop-ups para este site.','err'); return; }
@@ -11828,7 +11874,7 @@ function dados(n){
   var oa=ov()[k]||{}, alt=!!oa.alt_placa; if(alt) p={cpf:oa.alt_cpf||'', mot:oa.alt_mot||'', rg:oa.alt_rg||'', transp:oa.alt_transp||''};   /* ALTERAÇÃO (frota) */   /* Programação (aba 5): CPF, nome, RG, transportadora */
   var pres=(a.pres||[]).filter(function(x){ return !window.rfFilMatch || window.rfFilMatch(x.filial); }).map(function(x){ return {pre:String(x.preRomaneio), filial:x.filial}; }).filter(function(x){return x.pre;});
   if(!pres.length && !(window.rfFilialSel && window.rfFilialSel() && (a.pres||[]).length)){ try{ pres=((tsInfoPlaca(a.placa).presOutros)||[]).map(function(x){ return {pre:String(x), filial:''}; }); }catch(e){} }
-  var fi=window.rfFilialSel && window.rfFilialSel(), incs=(oa.inc_pre||[]).map(function(x){ return {pre:String(x), filial:'INCL'}; });   /* inclusões (Excel): PRÉ próprio, como outra filial */
+  var fi=window.rfFilialSel && window.rfFilialSel(), incs=((fi==='INCL'&&window.rfIncPres)?window.rfIncPres(oa):(oa.inc_pre||[])).map(function(x){ return {pre:String(x), filial:'INCL'}; });   /* inclusões (Excel): PRÉ próprio, como outra filial */
   if(fi==='INCL') pres=incs; else if(!fi) incs.forEach(function(x){ if(!pres.some(function(y){ return y.pre===x.pre; })) pres.push(x); });
   return { n:n, k:k, pend:!!it.pend, placa:fmtPlaca(alt?oa.alt_placa:a.placa), cpf:p?digits(p.cpf):'', nome:p?p.mot:'', rg:p?p.rg:'', transp:alt?(p.transp||''):((p&&p.transp)||a.transportadora||''), temProg:alt?!!oa.alt_prog:!!p, pres:pres, codAuto:codAuto(p?p.cpf:'', alt?(p.transp||''):((p&&p.transp)||a.transportadora||'')) };
 }
@@ -11860,7 +11906,8 @@ function desenhar(){
   if(!d.temProg) h+='<div class="rfo-w">Placa não encontrada na Programação (aba 5): carregue o arquivo para trazer CPF, nome e RG.</div>';
   else if(!cpfv) h+='<div class="rfo-w">A Programação não traz CPF para esta placa.</div>';
   if(!cod) h+='<div class="rfo-w">Código T da transportadora não encontrado: digite em "Cód. transp." na tabela abaixo (fica salvo para todos).</div>';
-  if(!d.pres.length) h+='<div class="rfo-w">Carga sem PRÉ'+(window.rfFilialSel&&window.rfFilialSel()?' da filial selecionada':'')+'.</div>';
+  if(!d.pres.length && window.rfFilialSel && window.rfFilialSel()==='INCL' && !(window.rfIncFil&&window.rfIncFil())) h+='<div class="rfo-w">Com INCL, escolha também a FILIAL (CAJ 01, D0 ou CJ 5).</div>';
+  else if(!d.pres.length) h+='<div class="rfo-w">Carga sem PRÉ'+(window.rfFilialSel&&window.rfFilialSel()?' da filial selecionada':'')+'.</div>';
   else h+='<div class="rfo-c">PRÉ: '+d.pres.map(function(x){ var feito=o['of_ok_'+x.pre];
       return '<button class="small '+(x.pre===pre?'primary':'')+'" onclick="rfOfPre(\''+d.k+'\',\''+x.pre+'\')" title="'+(feito?'Copiado por '+esc(String(feito).split('|')[0])+' às '+esc(String(feito).split('|')[1]||''):'ainda não copiado')+'">'+esc(x.pre)+(x.filial?' · '+esc(typeof nomeFilial==='function'?nomeFilial(x.filial):x.filial):'')+(feito?' ✓':'')+'</button>'; }).join('')+'</div>';
   h+='<label class="rfo-l">Destino (Conferente 1)<input value="'+esc(o.of_dest||'')+'" style="text-transform:uppercase" onchange="rfOfSet(\''+d.k+'\',\'of_dest\',this.value)"></label>'
@@ -11884,6 +11931,7 @@ function copiar(silencioso){
   try{
     var n=cargaDigitada(), d=n!=null?dados(n):null; if(!d){ if(!silencioso) toast('Informe o número da carga.','err'); return false; }
     var o=ov()[d.k]||{}, pre=preAtual(d), cpfv=digits(d.cpf), cod=o.cod||d.codAuto.cod;
+    if(!pre && window.rfFilialSel && window.rfFilialSel()==='INCL' && !(window.rfIncFil&&window.rfIncFil())){ toast('Com INCL, escolha também a FILIAL (CAJ 01, D0 ou CJ 5).','err'); return false; }
     if(!pre){ toast('Carga '+d.n+' sem PRÉ'+(window.rfFilialSel&&window.rfFilialSel()?' da filial selecionada':'')+': texto do GAN não copiado.','err'); return false; }
     if(!cpfv){ toast('Carga '+d.n+': sem CPF na Programação (aba 5): texto do GAN não copiado.','err'); return false; }
     var txt=texto(montar(d,{cod:cod,pre:pre,dest:o.of_dest,lacre:o.of_lacre,pergunta:ask(cpfv)}));
@@ -12187,6 +12235,29 @@ window.rfOfTexto={ montar:montar, texto:texto };   /* para conferência */
       return orig.apply(this,arguments);
     };
   });
+})();
+</script>
+<script>
+/* CORRECAO (Rafael Mariano): perfil Nivel 1 ficava com a data da operacao e as cargas do dia anterior.
+   Motivo: quando os dados do dia chegam do Firebase, o selo "Operacao dd/mm/aaaa" e a aba 11 (Romaneio Fake)
+   nao eram redesenhados (so se atualizavam em F5, na consolidacao ou ao trocar de aba).
+   Este bloco apenas ACRESCENTA um redesenho logo depois de aplicado o dado remoto. Nenhuma outra logica foi alterada. */
+(function(){
+  function depois(nome, fns){
+    try{
+      var g = window.gdnDia, api = g && g.mods && g.mods[nome];
+      if(!api || typeof api.set !== 'function' || api.__rfRedesenho) return;
+      var orig = api.set;
+      api.set = function(){
+        var r = orig.apply(this, arguments);
+        fns.forEach(function(fn){ try{ if(typeof window[fn]==='function') window[fn](); }catch(e){ console.error('Redesenho apos dado remoto ('+fn+')', e); } });
+        return r;
+      };
+      api.__rfRedesenho = true;
+    }catch(e){ console.error('Redesenho apos dado remoto', e); }
+  }
+  depois('estado',     ['renderDataOperacao','rfRender']);
+  depois('relentrega', ['rfRender']);
 })();
 </script>
 </body>
