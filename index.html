@@ -1346,7 +1346,7 @@
       <div id="rfPainel" style="display:flex;flex-direction:column;gap:12px;width:250px;flex:0 0 250px;position:sticky;top:10px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg-3);">
         <style>#rfPainel label,#rfPainel .rfp-b{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:700;text-align:center;letter-spacing:.04em}#rfPainel input{width:100%;box-sizing:border-box;text-align:center;font-size:16px;font-weight:700;padding:6px}#rfPainel .rfp-l{display:flex;flex-direction:row;gap:10px;align-items:flex-end}#rfPainel .rfp-l label.rfp-c{flex:0 0 70px}#rfPainel .rfp-l .rfp-b{flex:1}#rfPainel .rfp-fack{background:#ffeb3b;color:#000;font-weight:800;font-size:18px;padding:8px 10px;border:1px solid #b8a600;border-radius:6px;cursor:pointer}</style>
         <style>#rfFil{display:flex;flex-direction:column;gap:6px}#rfFil .rff-t{font-size:11px;font-weight:700;text-align:center;letter-spacing:.04em}#rfFil .rff-b{display:flex;gap:4px}#rfFil button{flex:1;min-width:0;padding:8px 2px;font-weight:800;font-size:12px;border:1px solid var(--line);border-radius:6px;cursor:pointer;background:var(--bg-2,transparent);color:inherit}#rfFil button.on{background:#ffeb3b;color:#000;border-color:#b8a600}#rfFil .rff-i{font-size:11px;text-align:center;color:var(--text-2)}</style>
-        <div id="rfFil"><div class="rff-t">FILIAL DO ROMANEIO</div><div class="rff-b"></div><div class="rff-i"></div></div>
+        <div id="rfFil"><div class="rff-t">FILIAL DO ROMANEIO</div><div class="rff-b"></div><div class="rff-i"></div><div class="rff-img"></div></div>
         <label>CARGA<input id="rfpCarga" type="number" min="1" oninput="rfpCargaLive(this.value)" onchange="rfpCarga(this.value)"></label>
         <button id="rfOfBtnTopo" class="primary" disabled onclick="rfOfCopiar()">📋 Copiar para o GAN</button>
         <label>ROMANEIO<input id="rfpRom" oninput="rfpSet('rom',this.value)"></label>
@@ -1370,6 +1370,7 @@
     </div>
     <div id="rfIncBar" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
       <input type="file" id="rfIncFile" accept=".xlsx,.xls,.xlsm,.csv" style="display:none" onchange="rfIncArquivo(this)">
+      <input type="file" id="rfIncImg" accept="image/*" multiple style="display:none" onchange="rfIncImagem(this)">
       <button class="small" style="font-weight:700" onclick="document.getElementById('rfIncFile').click()" title="Excel com as INCLUSÕES: lê PLACA, PRÉ e NF. O PRÉ entra na linha da carga de mesma placa (como outra filial) e as NFs são contadas por placa.">📎 Anexar Excel de INCLUSÕES</button>
       <button class="small danger" onclick="rfIncLimpar()" title="Remove só os PRÉs/NFs de inclusão anexados">Limpar inclusões</button>
       <span id="rfIncInfo" class="desc" style="font-size:12px"></span>
@@ -11297,6 +11298,8 @@ function rfFilBtns(){
   var el=document.getElementById('rfFil'); if(!el) return;
   var b=el.querySelector('.rff-b'), i=el.querySelector('.rff-i');
   b.innerHTML=FILIAIS_BTN.map(function(f){ return '<button type="button" class="'+(FIL===f.cod?'on':'')+'" title="Filial '+f.cod+'" onclick="rfFilialSet(\''+f.cod+'\')">'+f.rot+'</button>'; }).join('');
+  var im=el.querySelector('.rff-img');
+  if(im){ im.innerHTML = FIL==='INCL' ? '<button type="button" onclick="document.getElementById(\'rfIncImg\').click()" title="Suba (ou cole com Ctrl+V) a imagem da tabela de inclusões: FILIAL, SERIE, NF, PLACA, SEQUENCIA, MOTIVO, Pré. A SEQUENCIA é o nº da carga; a placa vem da Lista de Carga." style="width:100%;flex:none">🖼 Subir imagem das inclusões</button><div id="rfImgSt" class="rff-i" style="margin-top:4px">'+esc(window.__rfImgTxt||'ou cole a imagem com Ctrl+V')+'</div>' : ''; }
   i.textContent = FIL==='INCL' ? 'Usando só o PRÉ das inclusões (Excel anexado). Clique de novo para desmarcar' : FIL ? 'Usando só os PRÉs da filial '+(FILIAIS_BTN.filter(function(f){return f.cod===FIL;})[0]||{}).rot+' (clique de novo para desmarcar)' : 'Nenhuma marcada: usa todos os PRÉs da carga';
 }
 try{ OV=JSON.parse(localStorage.getItem(KOV)||'{}')||{}; }catch(e){ OV={}; }
@@ -11613,6 +11616,82 @@ function rfIncInfo(L){
   var nfs=0, sem=[]; ks.forEach(function(k){ nfs+=(OV[k].inc_nfs||0); if(!nl[k]) sem.push(plc(k)); });
   el.innerHTML='Inclusões anexadas: <b>'+ks.length+'</b> placa(s) · <b>'+nfs+'</b> NF(s)'+(sem.length?' · <b>sem carga na lista:</b> '+esc(sem.slice(0,6).join(', '))+(sem.length>6?'…':''):'');
 }
+
+/* ---------- INCLUSÕES POR IMAGEM (OCR): tabela FILIAL | SERIE | NF | PLACA | SEQUENCIA | MOTIVO | Pré.
+   SEQUENCIA = nº da carga na Lista de Carga → de lá vem a placa; motorista/CPF vêm da Programação pela placa (mesmo caminho do Copiar para o GAN).
+   Grava no mesmo lugar do Excel de inclusões (OV[placa].inc_pre / inc_nfs). Só carrega o leitor de imagem (Tesseract) quando se usa este recurso. ---------- */
+function imgTxt(t){ window.__rfImgTxt=t; var e=document.getElementById('rfImgSt'); if(e) e.textContent=t; }
+function imgLib(){
+  if(window.Tesseract) return Promise.resolve();
+  return new Promise(function(ok,err){
+    var sc=document.createElement('script'); sc.src='https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js';
+    sc.onload=function(){ ok(); }; sc.onerror=function(){ err(new Error('lib')); }; document.head.appendChild(sc);
+  });
+}
+function imgCanvas(file){
+  return new Promise(function(ok,err){
+    var u=URL.createObjectURL(file), im=new Image();
+    im.onload=function(){
+      var f=Math.max(1,Math.min(3,2400/Math.max(im.width,1))), c=document.createElement('canvas'); c.width=Math.round(im.width*f); c.height=Math.round(im.height*f);
+      var g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.imageSmoothingQuality='high'; g.drawImage(im,0,0,c.width,c.height);
+      try{ var d=g.getImageData(0,0,c.width,c.height), a=d.data; for(var i=0;i<a.length;i+=4){ var y=a[i]*.3+a[i+1]*.59+a[i+2]*.11; y=y>170?255:(y<110?0:y); a[i]=a[i+1]=a[i+2]=y; } g.putImageData(d,0,0); }catch(e){}
+      URL.revokeObjectURL(u); ok(c);
+    };
+    im.onerror=function(){ URL.revokeObjectURL(u); err(new Error('img')); }; im.src=u;
+  });
+}
+/* linhas do OCR → [{nf, placa, seq, pre}] ; ignora cabeçalho e lixo */
+function imgParse(text){
+  var out=[];
+  String(text||'').split(/\r?\n/).forEach(function(l){
+    var t=l.toUpperCase().replace(/[|\[\]{}_]/g,' ').split(/\s+/).filter(Boolean);
+    var i=-1; for(var x=0;x<t.length;x++){ if(/^\d{5,8}$/.test(t[x])){ i=x; break; } }
+    if(i<0 || t.length<i+4) return;
+    var pl=t[i+1], seq=t[i+2], pre=t[t.length-1];
+    if(!/^[A-Z0-9]{6,8}$/.test(pl) || !/^\d{1,3}$/.test(seq) || !/^\d{4,7}$/.test(pre) || pre===t[i]) return;
+    out.push({nf:t[i], placa:nk(pl), seq:parseInt(seq,10), pre:pre});
+  });
+  return out;
+}
+function imgAplicar(rows){
+  var L=modelo(), byN={}, byP={}; L.forEach(function(m){ byN[m.n]=m; byP[m.k]=m; byP[nk(m.placaOrig)]=m; });
+  var res={}, sem=[];
+  rows.forEach(function(r){
+    var m=byN[r.seq]||byP[r.placa], key=m?m.k:null;
+    if(!key){ sem.push('seq '+r.seq+' ('+plc(r.placa)+')'); key=r.placa; }
+    var e=res[key]||(res[key]={pre:[],nf:{},n:m?m.n:null});
+    if(e.pre.indexOf(r.pre)<0) e.pre.push(r.pre); e.nf[r.nf]=1;
+  });
+  incLimparOV();   /* igual ao Excel: o novo envio substitui as inclusões anteriores */
+  var ks=Object.keys(res), nfs=0;
+  ks.forEach(function(k){ var e=res[k], o=(OV[k]=OV[k]||{}); o.inc_pre=e.pre; o.inc_nfs=Object.keys(e.nf).length; nfs+=o.inc_nfs; });
+  var prim=ks.filter(function(k){ return res[k].n!=null; })[0]; if(prim) SEL=prim;
+  ov(); selSync(); rfRender();
+  var resumo=ks.map(function(k){ var e=res[k]; return (e.n!=null?'Carga '+e.n:'sem carga')+' · '+plc(k)+' · PRÉ '+e.pre.join('/')+' · '+Object.keys(e.nf).length+' NF'; }).join('  |  ');
+  imgTxt(resumo);
+  toast('Imagem lida: '+ks.length+' placa(s) · '+nfs+' NF(s)'+(sem.length?' · sem carga na lista: '+sem.join(', '):'')+'. Confira e clique em Copiar para o GAN.', sem.length?'err':'ok');
+}
+function imgProcessa(files){
+  files=Array.prototype.slice.call(files||[]).filter(function(f){ return /^image\//.test(f.type); }); if(!files.length) return;
+  if(FIL!=='INCL'){ FIL='INCL'; selSync(); rfRender(); }
+  imgTxt('Lendo imagem… (a 1ª vez baixa o leitor, pode levar alguns segundos)');
+  imgLib().then(function(){ return window.Tesseract.createWorker('eng'); }).then(function(w){
+    return w.setParameters({tessedit_pageseg_mode:'6', preserve_interword_spaces:'1'}).then(function(){
+      var all=[], p=Promise.resolve();
+      files.forEach(function(f){ p=p.then(function(){ return imgCanvas(f); }).then(function(c){ return w.recognize(c); }).then(function(r){ all=all.concat(imgParse(r.data.text)); }); });
+      return p.then(function(){ return w.terminate(); }).then(function(){ return all; });
+    });
+  }).then(function(rows){
+    if(!rows.length){ imgTxt('Não encontrei linhas de inclusão na imagem.'); toast('Não consegui ler linhas (NF, PLACA, SEQUENCIA, Pré) na imagem. Use um print mais nítido ou anexe o Excel.','err'); return; }
+    imgAplicar(rows);
+  }).catch(function(e){ console.error('Inclusões (imagem)',e); imgTxt('Falha ao ler a imagem.'); toast('Não consegui ler a imagem (verifique a internet para baixar o leitor).','err'); });
+}
+window.rfIncImagem=function(inp){ var fs=inp&&inp.files; if(fs&&fs.length) imgProcessa(fs); try{ inp.value=''; }catch(e){} };
+document.addEventListener('paste',function(ev){
+  if(FIL!=='INCL') return; var v=document.getElementById('view-romaneiofack'); if(!v||!v.classList.contains('active')) return;
+  var it=Array.prototype.slice.call((ev.clipboardData&&ev.clipboardData.items)||[]).filter(function(x){ return /^image\//.test(x.type); }); if(!it.length) return;
+  ev.preventDefault(); imgProcessa(it.map(function(x){ return x.getAsFile(); }).filter(Boolean));
+});
 window.rfNovoDia=function(){
   OV={}; OFF={}; SEL=null; IMP={};
   try{ localStorage.removeItem(KOV); }catch(e){}
