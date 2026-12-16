@@ -1848,7 +1848,10 @@ const GDN_SYNC = window.GDN_SYNC = {
 function gdnCanon(x){ return JSON.stringify(x, (k,v)=> (v && typeof v==='object' && !Array.isArray(v)) ? Object.keys(v).sort().reduce((o,c)=>{ o[c]=v[c]; return o; }, {}) : v); }
 function gdnEq(a,b){ return gdnCanon(a) === gdnCanon(b); }
 function gdnObj(x){ return !!x && typeof x === 'object' && !Array.isArray(x); }
+function gdnVazio(x){ return x === undefined || x === null || x === '' || (typeof x === 'object' && !Object.keys(x).length); }
 function gdnMesclar3(base, loc, rem){   /* base = última versão sincronizada, loc = deste computador, rem = do banco */
+  /* sem versão anterior em comum: um lado vazio NUNCA apaga o que o outro carregou */
+  if(base === undefined){ if(gdnVazio(loc)) return rem; if(gdnVazio(rem)) return loc; }
   if(!gdnObj(loc) || !gdnObj(rem)) return gdnEq(loc, base) ? rem : loc;
   base = gdnObj(base) ? base : {};
   const out = {};
@@ -1934,8 +1937,7 @@ const gdnDia = window.gdnDia = {
     try{
       const rec = await this.nuvem.ler(this.op, nome);
       if(!rec || !rec.json){ if(esp < 6000){ clearTimeout(this._rt[nome]); this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+2000), 2000); } return; }
-      this._tl[nome] = rec.t;
-      if(rec.json === this._ult[nome]) return;                       /* é o que já temos (eco da própria gravação) */
+      if(rec.json === this._ult[nome]){ this._tl[nome] = rec.t; return; }                       /* é o que já temos (eco da própria gravação) */
       if(window.__GDN_RESETANDO) return;
       if(this._pend[nome] || this._env[nome]){ if(esp < 60000){ clearTimeout(this._rt[nome]); this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+1500), 1500); } return; }
       const a = document.activeElement;                              /* não derruba quem está digitando: espera sair do campo (até 20 s) */
@@ -1943,7 +1945,7 @@ const gdnDia = window.gdnDia = {
         this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+1500), 1500); return;
       }
       const baseAnt = (()=>{ try{ return this._ult[nome] ? JSON.parse(this._ult[nome]) : {}; }catch(e){ return {}; } })();
-      this._ult[nome] = rec.json;
+      this._ult[nome] = rec.json; this._tl[nome] = rec.t;
       if(this._mescla(nome)){
         const rem = JSON.parse(rec.json), loc = api.get();
         if(!(rem && loc && rem.dia !== loc.dia)){ const mer = gdnMesclar3(baseAnt, loc, rem); this._aplicarTela(nome, mer); if(!gdnEq(mer, rem)) this.salvar(nome); return; }
