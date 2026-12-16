@@ -11859,6 +11859,20 @@ window.rfNovoDia=function(){
   ['rfIni','rfpCarga','rfpRom','rfpVol','rfpNfs','rfpVal'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; });   /* o User (KUS) é preferência e é mantido */
   rfRender();
 };
+/* dados de outro usuário: redesenha só com a aba 11 aberta e quando quem está usando faz uma pausa (espera no máximo 6 s),
+   juntando várias atualizações em um único redesenho. As ações do próprio usuário continuam imediatas. */
+var rfUltAcao=0, rfRemT=null, rfRemDesde=0;
+['pointerdown','keydown','input'].forEach(function(n){ document.addEventListener(n,function(){ rfUltAcao=Date.now(); },true); });
+function rfRedesenharRemoto(){
+  if(!rfRemDesde) rfRemDesde=Date.now();
+  clearTimeout(rfRemT);
+  rfRemT=setTimeout(function tentar(){
+    var v=document.getElementById('view-romaneiofack');
+    if(v && !v.classList.contains('active')){ rfRemDesde=0; return; }   /* ao abrir a aba ela já se redesenha */
+    if(Date.now()-rfUltAcao<900 && Date.now()-rfRemDesde<6000){ rfRemT=setTimeout(tentar,400); return; }
+    rfRemDesde=0; window.rfRender();
+  },300);
+}
 if(window.gdnDia) window.gdnDia.registrar('romaneio',{
   /* aceita atualização do outro usuário mesmo com o cursor no painel (CARGA etc.); só espera se o cursor está nos campos da tabela, que seriam redesenhados */
   podeAplicar:function(a){ return !(a && a.closest && a.closest('#rfBox')); },
@@ -11869,7 +11883,7 @@ if(window.gdnDia) window.gdnDia.registrar('romaneio',{
     OV=(p&&p.ov)||{}; if(p && ('imp' in p)) IMP=p.imp||{};
     if(p && ('ini' in p)){ var ei=document.getElementById('rfIni'); if(ei && document.activeElement!==ei) ei.value=p.ini||''; }
     try{ localStorage.setItem(KOV,JSON.stringify(OV)); }catch(e){}
-    rfRender();
+    rfRedesenharRemoto();
   }
 });
 window.rfOV=function(){ return OV; };
