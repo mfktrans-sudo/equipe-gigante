@@ -725,7 +725,7 @@
         <div id="fluxoOpcoes" style="display:none;gap:4px;">
         <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);cursor:pointer;"><input type="checkbox" id="fluxoAuto" checked onchange="fluxoAutoMudou()"> Consolidar e alocar sozinho após o envio</label>
         <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);cursor:pointer;" title="Quando uma nova versão da ferramenta for aplicada, apaga os arquivos e dados do dia em todas as abas (F5 não apaga: o dia fica salvo no Firebase). Configurações, cadastros e equipe são mantidos."><input type="checkbox" id="limparAoAtualizar" onchange="limparAoAtualizarMudou()"> Limpar a operação quando uma nova versão da ferramenta for aplicada</label>
-        <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);" title="Na hora escolhida (horário de Brasília) a operação em andamento é encerrada: arquivos e dados do dia são apagados em todas as abas e computadores. Se alguém já tiver zerado há menos de 4 horas, não zera de novo."> Encerrar e limpar a operação sozinho às <input type="time" id="diaResetHora" value="12:00" onchange="gdnDia.setHora(this.value)" style="width:auto;padding:2px 6px"> (Brasília)</label>
+        <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);" title="Na hora escolhida (horário de Brasília) a operação em andamento é encerrada: arquivos e dados do dia são apagados em todas as abas e computadores. Se alguém já tiver zerado há menos de 4 horas, não zera de novo."> Encerrar e limpar a operação sozinho às <input type="time" id="diaResetHora" value="15:00" onchange="gdnDia.setHora(this.value)" style="width:auto;padding:2px 6px"> (Brasília)</label>
         </div>
         <div id="diaNuvemStatus" style="display:none;font-size:12px;color:var(--text-2);"></div>
       </div>
@@ -7799,7 +7799,7 @@ const dId = (op, nome, i) => 'dia_' + op + '_' + nome + '_' + i;
 let diaUnsub = null, diaTimer = null, diaDados = null, diaOcupado = false;
 /* "ciclo" = a data de Brasília (UTC-3) deslocada pela hora de encerramento: antes da hora ainda vale o ciclo do dia anterior */
 function cicloDe(hora){
-  const p = String(hora || '12:00').split(':').map(Number);
+  const p = String(hora || '15:00').split(':').map(Number);
   return new Date(Date.now() - 3*3600e3 - (((p[0]||0)*60) + (p[1]||0))*60e3).toISOString().slice(0,10);
 }
 async function gz(str){
@@ -7862,12 +7862,12 @@ async function diaApagarOp(op){
 /* abre uma operação nova (apaga a anterior no Firebase) ou, com "adotar", só passa a seguir a operação que outro computador abriu */
 async function diaNovoEspaco(o){
   if(o.adotar){ gdnDia.op = o.adotar; try{ await GDN_IDB.set('dia_op', o.adotar); await GDN_IDB.del('dia_op_pend'); }catch(e){} return true; }
-  const velho = gdnDia.op, hora = (diaDados && diaDados.resetHora) || '12:00', novo = o.novoOp || ('m' + Date.now());
+  const velho = gdnDia.op, hora = (diaDados && diaDados.resetHora) || '15:00', novo = o.novoOp || ('m' + Date.now());
   gdnDia.op = novo; gdnDia._ult = {};
   try{ await GDN_IDB.set('dia_op', novo); }catch(e){}
   if(!auth.currentUser){ try{ await GDN_IDB.set('dia_op_pend', novo); }catch(e){} return false; }
   try{
-    await setDoc(diaRef, {op:novo, ciclo:o.ciclo || cicloDe(hora), resetHora:hora, horaV2:true, criadoEm:serverTimestamp(), criadoPor:auth.currentUser.email || '', motivo:o.motivo || 'manual'});
+    await setDoc(diaRef, {op:novo, ciclo:o.ciclo || cicloDe(hora), resetHora:hora, horaV3:true, criadoEm:serverTimestamp(), criadoPor:auth.currentUser.email || '', motivo:o.motivo || 'manual'});
     try{ await GDN_IDB.del('dia_op_pend'); }catch(e){}
     if(velho && velho !== novo) await diaApagarOp(velho);
     return true;
@@ -7884,7 +7884,7 @@ async function diaSetHora(h){
 }
 async function diaVerificarCiclo(){
   if(!diaDados || window.__GDN_RESETANDO) return;
-  const ciclo = cicloDe(diaDados.resetHora || '12:00');
+  const ciclo = cicloDe(diaDados.resetHora || '15:00');
   if(diaDados.ciclo === ciclo) return;
   const criado = diaDados.criadoEm && diaDados.criadoEm.toMillis ? diaDados.criadoEm.toMillis() : 0;
   if(!criado || Date.now() - criado < 4*3600e3){   /* zerada há pouco (ou ainda sem hora do servidor): só acompanha o ciclo, sem zerar de novo */
@@ -7907,11 +7907,11 @@ async function diaIniciar(){
   try{
     gdnDia.status('☁ Conectando ao Firebase…');
     let d = null; { const sn = await getDoc(diaRef); if(sn.exists()) d = sn.data(); }
-    if(d && !d.horaV2 && (d.resetHora || '06:00') === '06:00'){   /* troca unica do horario antigo (06:00) salvo no Firebase para 12:00, sem zerar o dia */
-      d = Object.assign({}, d, {resetHora:'12:00', ciclo:cicloDe('12:00'), horaV2:true});
-      await setDoc(diaRef, {resetHora:d.resetHora, ciclo:d.ciclo, horaV2:true}, {merge:true});
+    if(d && !d.horaV3){   /* passa o horário salvo no Firebase para 15:00, sem zerar o dia */
+      d = Object.assign({}, d, {resetHora:'15:00', ciclo:cicloDe('15:00'), horaV3:true});
+      await setDoc(diaRef, {resetHora:d.resetHora, ciclo:d.ciclo, horaV3:true}, {merge:true});
     }
-    const hora = (d && d.resetHora) || '12:00', ciclo = cicloDe(hora);
+    const hora = (d && d.resetHora) || '15:00', ciclo = cicloDe(hora);
     if(!d){ gdnDia.op = null; await diaNovoEspaco({novoOp:'c' + ciclo, ciclo, motivo:'inicial'}); const sn = await getDoc(diaRef); d = sn.exists() ? sn.data() : {op:gdnDia.op, ciclo, resetHora:hora}; }
     let localOp = null, pend = null;
     try{ localOp = await GDN_IDB.get('dia_op'); pend = await GDN_IDB.get('dia_op_pend'); }catch(e){}
@@ -7927,12 +7927,14 @@ async function diaIniciar(){
     if(!localOp){ try{ await GDN_IDB.set('dia_op', d.op); }catch(e){} }
     await diaVerificarCiclo();
     if(window.__GDN_RESETANDO) return;
+    window.__GDN_OP_INICIO = (d.criadoEm && d.criadoEm.toMillis) ? d.criadoEm.toMillis() : 0;
     await gdnDia.iniciar(d.op);
+    try{ window.pdDescartarAntiga(); }catch(e){ console.warn(e); }
     diaEscutarDados(d.op);
     diaEscutar();
     diaTimer = setInterval(diaVerificarCiclo, 60000);
     const el = document.getElementById('diaResetHora'); if(el && d.resetHora) el.value = d.resetHora;
-    gdnDia.status('☁ Dados do dia salvos no Firebase (operação '+d.op+'). A operação é encerrada sozinha às '+(d.resetHora || '12:00')+' (Brasília) ou ao clicar em "Novo dia / limpar operação".');
+    gdnDia.status('☁ Dados do dia salvos no Firebase (operação '+d.op+'). A operação é encerrada sozinha às '+(d.resetHora || '15:00')+' (Brasília) ou ao clicar em "Novo dia / limpar operação".');
   }catch(e){
     console.error('Dia no Firebase (iniciar)', e);
     gdnDia.status('⚠ Sem acesso ao Firebase para o dia ('+((e && (e.code||e.message))||e)+'). Os dados continuam só neste navegador. Confira as regras do Firestore para a coleção gdn_docas.', true);
@@ -10261,7 +10263,7 @@ window.pdFiles = async function(fileList){
   say('Lendo "'+f.name+'"…','ok');
   try{
     var r = await lerLinha(f);
-    S.linha = {nome:f.name, data:r.data, n:r.n, plates:r.plates, diag:r.diag||'', avisos:r.avisos||[]};
+    S.linha = {ts:Date.now(), nome:f.name, data:r.data, n:r.n, plates:r.plates, diag:r.diag||'', avisos:r.avisos||[]};
     if(r.data) S.data = iso(r.data);
     persist(); window.pdRender(); try{ renderArquivosCarregados(); renderFluxo(); }catch(e){}
     say('Linha de Produto lida: '+r.n+' placa(s)'+(r.data?' · data '+pdDataBR(r.data):'')+'.','ok');
@@ -10274,6 +10276,9 @@ window.pdLimpar = function(){
   if(!confirm('Remover a Linha de Produto carregada nesta aba?')) return;
   S.linha = null; persist(); window.pdRender(); try{ renderArquivosCarregados(); }catch(e){}
 };
+/* Linha de Produto sem carimbo, ou enviada antes do início da operação atual, é de operação já limpa */
+function pdVelha(l){ return !!l && !(l.ts && l.ts >= (window.__GDN_OP_INICIO||0) - 600000); }
+window.pdDescartarAntiga = function(){ if(!pdVelha(S.linha)) return; S.linha = null; MODEL = null; GRADE = null; persist(); window.pdRender(); try{ renderArquivosCarregados(); renderFluxo(); }catch(e){} };
 window.pdNovoDia = function(){ S.linha = null; S.data = ''; MODEL = null; GRADE = null; persist(); window.pdRender(); };
 window.pdOpt = function(){ S.data = $('pdData').value; S.prio = lista($('pdPrio').value); persist(); window.pdRender(); };
 window.pdPadrao = function(){ S.prio = null; persist(); window.pdRender(); };
@@ -10411,7 +10416,7 @@ restore();
 if(window.gdnDia) window.gdnDia.registrar('painel', {
   get: function(){ return {linha:S.linha, data:S.data, prio:S.prio}; },
   tem: function(){ return !!S.linha; },
-  set: function(p){ S.linha = p.linha||null; S.data = p.data||''; S.prio = p.prio||null; persist(); window.pdRender(); }
+  set: function(p){ S.linha = pdVelha(p.linha) ? null : (p.linha||null); S.data = p.data||''; S.prio = p.prio||null; persist(); window.pdRender(); }
 });
 })();
 </script>
@@ -11422,7 +11427,7 @@ function rfFilBtns(){
 try{ OV=JSON.parse(localStorage.getItem(KOV)||'{}')||{}; }catch(e){ OV={}; }
 /* carimbo do dia (mesmo critério do encerramento da operação: data de Brasília deslocada pela hora de encerramento). Dados de outro dia não são reaproveitados */
 var KDIA='gdn_rf_dia_v1';
-function rfHoje(){ var h=((document.getElementById('diaResetHora')||{}).value||'12:00'), p=String(h).split(':').map(Number); return new Date(Date.now()-3*3600e3-(((p[0]||0)*60)+(p[1]||0))*60e3).toISOString().slice(0,10); }
+function rfHoje(){ var h=((document.getElementById('diaResetHora')||{}).value||'15:00'), p=String(h).split(':').map(Number); return new Date(Date.now()-3*3600e3-(((p[0]||0)*60)+(p[1]||0))*60e3).toISOString().slice(0,10); }
 (function(){ try{ var d=localStorage.getItem(KDIA), h=rfHoje(); if(d!==h){ if(Object.keys(OV).length||d){ OV={}; localStorage.removeItem(KOV); } localStorage.setItem(KDIA,h); } }catch(e){} })();
 function ov(){ try{ localStorage.setItem(KOV,JSON.stringify(OV)); localStorage.setItem(KDIA,rfHoje()); }catch(e){} try{ if(window.gdnDia && !window.__GDN_RESETANDO) window.gdnDia.salvar('romaneio'); }catch(e){} }
 function nk(p){ return String(p==null?'':p).toUpperCase().replace(/[^A-Z0-9]/g,''); }
