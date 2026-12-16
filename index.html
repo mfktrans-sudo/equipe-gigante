@@ -1858,8 +1858,17 @@ function gdnMesclar3(base, loc, rem){   /* base = última versão sincronizada, 
   });
   return out;
 }
+/* dados de outro usuário chegaram: redesenha o quadro da aba Upload (fluxo, botões de saída e arquivos carregados) */
+let _gdnUpT = null;
+function gdnRedesenharUpload(){
+  clearTimeout(_gdnUpT);
+  _gdnUpT = setTimeout(()=>{
+    try{ renderArquivosCarregados(); }catch(e){ console.error(e); }
+    try{ renderFluxo(); }catch(e){ console.error(e); }
+  }, 300);
+}
 function gdnTelaLocal(fn){   /* roda fn (que redesenha com dados de outro usuário) preservando a tela local */
-  if(!(window.GDN_SYNC && GDN_SYNC.telaLocal)){ fn(); return; }
+  if(!(window.GDN_SYNC && GDN_SYNC.telaLocal)){ fn(); gdnRedesenharUpload(); return; }
   const SEL_ROL = '.table-wrap,[style*="overflow"],.view,main', ae = document.activeElement, comp = GDN_SYNC.camposCompartilhados || [];
   const campos = [], rol = [], els0 = Array.from(document.querySelectorAll(SEL_ROL));
   document.querySelectorAll('select[id],input[id],textarea[id]').forEach(e=>{
@@ -1870,6 +1879,7 @@ function gdnTelaLocal(fn){   /* roda fn (que redesenha com dados de outro usuár
   const sx = window.scrollX, sy = window.scrollY;
   try{ fn(); }
   finally{
+    gdnRedesenharUpload();
     try{
       campos.forEach(c=>{ const e = document.getElementById(c[0]); if(!e || e===document.activeElement) return;
         if(c[2]==='checkbox'||c[2]==='radio'){ if(e.checked!==c[1]) e.checked = c[1]; } else if(e.value!==c[1]){ const v = e.value; e.value = c[1]; if(e.value!==c[1]) e.value = v; } });
@@ -1974,7 +1984,7 @@ const gdnDia = window.gdnDia = {
     try{
       const rec = await this.nuvem.ler(this.op, nome);
       if(window.__GDN_RESETANDO) return;
-      if(rec && rec.json){ this._ult[nome] = rec.json; this._tl[nome] = rec.t; api.set(JSON.parse(rec.json)); }
+      if(rec && rec.json){ this._ult[nome] = rec.json; this._tl[nome] = rec.t; api.set(JSON.parse(rec.json)); gdnRedesenharUpload(); }
       else if(api.tem()){ this._ult[nome] = null; this.salvar(nome); }
     }catch(e){
       console.error('Dia no Firebase (ler '+nome+')', e);
