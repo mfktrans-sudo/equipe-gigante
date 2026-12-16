@@ -1844,7 +1844,9 @@ const GDN_SYNC = window.GDN_SYNC = {
   mesclar: ['romaneio','estado','coleta','saida'],
   camposCompartilhados: ['rfIni','diaResetHora']
 };
-function gdnEq(a,b){ return JSON.stringify(a) === JSON.stringify(b); }
+/* compara o CONTEÚDO: a ordem das chaves não conta (senão dois usuários ficam regravando um para o outro sem parar) */
+function gdnCanon(x){ return JSON.stringify(x, (k,v)=> (v && typeof v==='object' && !Array.isArray(v)) ? Object.keys(v).sort().reduce((o,c)=>{ o[c]=v[c]; return o; }, {}) : v); }
+function gdnEq(a,b){ return gdnCanon(a) === gdnCanon(b); }
 function gdnObj(x){ return !!x && typeof x === 'object' && !Array.isArray(x); }
 function gdnMesclar3(base, loc, rem){   /* base = última versão sincronizada, loc = deste computador, rem = do banco */
   if(!gdnObj(loc) || !gdnObj(rem)) return gdnEq(loc, base) ? rem : loc;
@@ -1864,7 +1866,7 @@ function gdnRedesenharUpload(){
   clearTimeout(_gdnUpT);
   _gdnUpT = setTimeout(()=>{
     try{ renderArquivosCarregados(); }catch(e){ console.error(e); }
-    try{ renderFluxo(); }catch(e){ console.error(e); }
+    try{ const v = document.getElementById('view-upload'); if(v && v.classList.contains('active')) renderFluxo(); }catch(e){ console.error(e); }
   }, 300);
 }
 function gdnTelaLocal(fn){   /* roda fn (que redesenha com dados de outro usuário) preservando a tela local */
@@ -1910,7 +1912,7 @@ const gdnDia = window.gdnDia = {
       if(this._mescla(nome)){   /* outro usuário gravou desde a última versão que temos: junta o que ele fez com o que foi feito aqui */
         m = await this._mesclarRemoto(nome, dados);
         if(m){ dados = m.dados; json = JSON.stringify(dados); this._tl[nome] = m.remT;
-          if(json === m.remJson){ this._ult[nome] = json; this._aplicarTela(nome, dados, antes); return; } }
+          if(gdnEq(dados, JSON.parse(m.remJson))){ this._ult[nome] = json; this._aplicarTela(nome, dados, antes); return; } }
       }
       const t = await this.nuvem.gravar(this.op, nome, json);
       this._ult[nome] = json; if(t) this._tl[nome] = t;
