@@ -11401,7 +11401,9 @@ function incAvisoFil(){ toast('Com INCL, escolha também a FILIAL (CAJ 01, D0 ou
 function incDaFilial(o){   /* {pre,nfs} das inclusões da filial escolhida; arquivo sem coluna de filial: usa tudo */
   var f=o&&o.inc_fil, tem=f && Object.keys(f).some(function(x){ return x; });
   if(!tem) return {pre:(o&&o.inc_pre||[]).map(String), nfs:(o&&o.inc_nfs)||0};
-  var e=f[INCF]; return {pre:((e&&e.pre)||[]).map(String), nfs:(e&&e.nfs)||0};
+  var pre=[], nfs=0;   /* a chave da filial é comparada já normalizada ("CAJ 33" = 33, "CAJ-D0"/"DO" = D0), inclusive em inclusões já anexadas */
+  Object.keys(f).forEach(function(x){ if(!x || incFilNorm(x)!==INCF) return; var e=f[x]||{}; (e.pre||[]).forEach(function(p){ p=String(p); if(pre.indexOf(p)<0) pre.push(p); }); nfs+=(e.nfs||0); });
+  return {pre:pre, nfs:nfs};
 }
 window.rfIncFil=function(){ return INCF; };
 window.rfIncPres=function(o){ return INCF ? incDaFilial(o).pre : []; };
@@ -11682,7 +11684,7 @@ window.rfAltAbrir=function(){
 /* ---------- INCLUSÕES: Excel com PLACA + PRÉ + NF. O PRÉ entra na linha da carga de mesma placa (como outra filial: botão INCL) e as NFs são contadas por placa.
    Fica em OV[placa].inc_pre / inc_nfs → salvo e replicado junto com os demais dados do dia (e apagado no Novo dia). ---------- */
 function ncab(s){ return String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
-function incFilNorm(v){ var t=String(v==null?'':v).trim().toUpperCase().replace(/\s+/g,''); if(!t) return ''; if(/^D-?[0O]$/.test(t)) return 'D0'; return normF(t); }
+function incFilNorm(v){ var t=String(v==null?'':v).trim().toUpperCase().replace(/\s+/g,''); if(!t) return ''; t=t.replace(/^FILIAL-?/,'').replace(/^(CAJ|CJ|CD)-?(?=[0-9D])/,''); if(/^D-?[0O]$/.test(t)) return 'D0'; return normF(t); }   /* aceita "CAJ 33", "CAJ-33", "CAJ-D0", "DO"… */
 /* grava na placa o detalhe por filial (inc_fil) — só quando o arquivo/imagem traz a filial */
 function incGravaFil(o,porFil){ var ks=Object.keys(porFil||{}).filter(function(x){ return x; }); if(!ks.length){ delete o.inc_fil; return; } o.inc_fil={}; ks.forEach(function(f){ o.inc_fil[f]={pre:porFil[f].pre,nfs:porFil[f].total}; }); }
 function incParse(sheets){
