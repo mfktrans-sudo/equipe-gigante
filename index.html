@@ -725,7 +725,7 @@
         <div id="fluxoOpcoes" style="display:none;gap:4px;">
         <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);cursor:pointer;"><input type="checkbox" id="fluxoAuto" checked onchange="fluxoAutoMudou()"> Consolidar e alocar sozinho após o envio</label>
         <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);cursor:pointer;" title="Quando uma nova versão da ferramenta for aplicada, apaga os arquivos e dados do dia em todas as abas (F5 não apaga: o dia fica salvo no Firebase). Configurações, cadastros e equipe são mantidos."><input type="checkbox" id="limparAoAtualizar" onchange="limparAoAtualizarMudou()"> Limpar a operação quando uma nova versão da ferramenta for aplicada</label>
-        <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);" title="Na hora escolhida (horário de Brasília) a operação em andamento é encerrada: arquivos e dados do dia são apagados em todas as abas e computadores. Se alguém já tiver zerado há menos de 4 horas, não zera de novo."> Encerrar e limpar a operação sozinho às <input type="time" id="diaResetHora" value="06:00" onchange="gdnDia.setHora(this.value)" style="width:auto;padding:2px 6px"> (Brasília)</label>
+        <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);" title="Na hora escolhida (horário de Brasília) a operação em andamento é encerrada: arquivos e dados do dia são apagados em todas as abas e computadores. Se alguém já tiver zerado há menos de 4 horas, não zera de novo."> Encerrar e limpar a operação sozinho às <input type="time" id="diaResetHora" value="15:00" onchange="gdnDia.setHora(this.value)" style="width:auto;padding:2px 6px"> (Brasília)</label>
         </div>
         <div id="diaNuvemStatus" style="display:none;font-size:12px;color:var(--text-2);"></div>
       </div>
@@ -1844,9 +1844,14 @@ const GDN_SYNC = window.GDN_SYNC = {
   mesclar: ['romaneio','estado','coleta','saida'],
   camposCompartilhados: ['rfIni','diaResetHora']
 };
-function gdnEq(a,b){ return JSON.stringify(a) === JSON.stringify(b); }
+/* compara o CONTEÚDO: a ordem das chaves não conta (senão dois usuários ficam regravando um para o outro sem parar) */
+function gdnCanon(x){ return JSON.stringify(x, (k,v)=> (v && typeof v==='object' && !Array.isArray(v)) ? Object.keys(v).sort().reduce((o,c)=>{ o[c]=v[c]; return o; }, {}) : v); }
+function gdnEq(a,b){ return gdnCanon(a) === gdnCanon(b); }
 function gdnObj(x){ return !!x && typeof x === 'object' && !Array.isArray(x); }
+function gdnVazio(x){ return x === undefined || x === null || x === '' || (typeof x === 'object' && !Object.keys(x).length); }
 function gdnMesclar3(base, loc, rem){   /* base = última versão sincronizada, loc = deste computador, rem = do banco */
+  /* sem versão anterior em comum: um lado vazio NUNCA apaga o que o outro carregou */
+  if(base === undefined){ if(gdnVazio(loc)) return rem; if(gdnVazio(rem)) return loc; }
   if(!gdnObj(loc) || !gdnObj(rem)) return gdnEq(loc, base) ? rem : loc;
   base = gdnObj(base) ? base : {};
   const out = {};
@@ -1858,8 +1863,17 @@ function gdnMesclar3(base, loc, rem){   /* base = última versão sincronizada, 
   });
   return out;
 }
+/* dados de outro usuário chegaram: redesenha o quadro da aba Upload (fluxo, botões de saída e arquivos carregados) */
+let _gdnUpT = null;
+function gdnRedesenharUpload(){
+  clearTimeout(_gdnUpT);
+  _gdnUpT = setTimeout(()=>{
+    try{ renderArquivosCarregados(); }catch(e){ console.error(e); }
+    try{ const v = document.getElementById('view-upload'); if(v && v.classList.contains('active')) renderFluxo(); }catch(e){ console.error(e); }
+  }, 300);
+}
 function gdnTelaLocal(fn){   /* roda fn (que redesenha com dados de outro usuário) preservando a tela local */
-  if(!(window.GDN_SYNC && GDN_SYNC.telaLocal)){ fn(); return; }
+  if(!(window.GDN_SYNC && GDN_SYNC.telaLocal)){ fn(); gdnRedesenharUpload(); return; }
   const SEL_ROL = '.table-wrap,[style*="overflow"],.view,main', ae = document.activeElement, comp = GDN_SYNC.camposCompartilhados || [];
   const campos = [], rol = [], els0 = Array.from(document.querySelectorAll(SEL_ROL));
   document.querySelectorAll('select[id],input[id],textarea[id]').forEach(e=>{
@@ -1870,6 +1884,7 @@ function gdnTelaLocal(fn){   /* roda fn (que redesenha com dados de outro usuár
   const sx = window.scrollX, sy = window.scrollY;
   try{ fn(); }
   finally{
+    gdnRedesenharUpload();
     try{
       campos.forEach(c=>{ const e = document.getElementById(c[0]); if(!e || e===document.activeElement) return;
         if(c[2]==='checkbox'||c[2]==='radio'){ if(e.checked!==c[1]) e.checked = c[1]; } else if(e.value!==c[1]){ const v = e.value; e.value = c[1]; if(e.value!==c[1]) e.value = v; } });
@@ -1900,7 +1915,7 @@ const gdnDia = window.gdnDia = {
       if(this._mescla(nome)){   /* outro usuário gravou desde a última versão que temos: junta o que ele fez com o que foi feito aqui */
         m = await this._mesclarRemoto(nome, dados);
         if(m){ dados = m.dados; json = JSON.stringify(dados); this._tl[nome] = m.remT;
-          if(json === m.remJson){ this._ult[nome] = json; this._aplicarTela(nome, dados, antes); return; } }
+          if(gdnEq(dados, JSON.parse(m.remJson))){ this._ult[nome] = json; this._aplicarTela(nome, dados, antes); return; } }
       }
       const t = await this.nuvem.gravar(this.op, nome, json);
       this._ult[nome] = json; if(t) this._tl[nome] = t;
@@ -1922,8 +1937,7 @@ const gdnDia = window.gdnDia = {
     try{
       const rec = await this.nuvem.ler(this.op, nome);
       if(!rec || !rec.json){ if(esp < 6000){ clearTimeout(this._rt[nome]); this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+2000), 2000); } return; }
-      this._tl[nome] = rec.t;
-      if(rec.json === this._ult[nome]) return;                       /* é o que já temos (eco da própria gravação) */
+      if(rec.json === this._ult[nome]){ this._tl[nome] = rec.t; return; }                       /* é o que já temos (eco da própria gravação) */
       if(window.__GDN_RESETANDO) return;
       if(this._pend[nome] || this._env[nome]){ if(esp < 60000){ clearTimeout(this._rt[nome]); this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+1500), 1500); } return; }
       const a = document.activeElement;                              /* não derruba quem está digitando: espera sair do campo (até 20 s) */
@@ -1931,7 +1945,7 @@ const gdnDia = window.gdnDia = {
         this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+1500), 1500); return;
       }
       const baseAnt = (()=>{ try{ return this._ult[nome] ? JSON.parse(this._ult[nome]) : {}; }catch(e){ return {}; } })();
-      this._ult[nome] = rec.json;
+      this._ult[nome] = rec.json; this._tl[nome] = rec.t;
       if(this._mescla(nome)){
         const rem = JSON.parse(rec.json), loc = api.get();
         if(!(rem && loc && rem.dia !== loc.dia)){ const mer = gdnMesclar3(baseAnt, loc, rem); this._aplicarTela(nome, mer); if(!gdnEq(mer, rem)) this.salvar(nome); return; }
@@ -1974,7 +1988,17 @@ const gdnDia = window.gdnDia = {
     try{
       const rec = await this.nuvem.ler(this.op, nome);
       if(window.__GDN_RESETANDO) return;
-      if(rec && rec.json){ this._ult[nome] = rec.json; this._tl[nome] = rec.t; api.set(JSON.parse(rec.json)); }
+      if(rec && rec.json){
+        this._ult[nome] = rec.json; this._tl[nome] = rec.t;
+        const _rem = JSON.parse(rec.json);
+        /* PROTEÇÃO: um registro do Firebase SEM cargas/alocação/base TS etc. nunca apaga o que já está na tela deste computador
+           (acontecia quando os arquivos eram carregados antes do fim da conexão com o Firebase). Mantém o local e envia ao banco. */
+        if(nome==='estado' && api.tem && api.tem() && ['cargas','alocacao','ts','iscas','presOrfaos','iscaLote','folhas','folhasArqs'].every(k=>gdnVazio(_rem && _rem[k]))){
+          console.warn('[FAST HUB] Firebase trouxe o dia VAZIO, mas há dados neste computador: dados locais mantidos e reenviados.');
+          this.salvar(nome); gdnRedesenharUpload(); return;
+        }
+        api.set(_rem); gdnRedesenharUpload();
+      }
       else if(api.tem()){ this._ult[nome] = null; this.salvar(nome); }
     }catch(e){
       console.error('Dia no Firebase (ler '+nome+')', e);
@@ -1991,6 +2015,7 @@ gdnDia.registrar('estado', {
   get(){ const o = {}; GDN_DIA_CAMPOS.forEach(k=>{ o[k] = STATE[k]; }); return o; },
   tem(){ return !!((STATE.cargas||[]).length || (STATE.alocacao||[]).length || (STATE.ts||[]).length || (STATE.iscas||[]).length || (STATE.presOrfaos||[]).length || STATE.iscaLote || STATE.folhas || (STATE.folhasArqs||[]).length); },
   set(p){
+    try{ if(!(p.cargas||[]).length && (STATE.cargas||[]).length) console.warn('[FAST HUB] dado remoto SEM cargas aplicado sobre '+STATE.cargas.length+' carga(s) locais', new Error().stack); }catch(e){}   /* só diagnóstico */
     GDN_DIA_CAMPOS.forEach(k=>{ if(p[k] !== undefined) STATE[k] = p[k]; });
     try{ saveState(); }catch(e){}
     try{ atualizarTodasAsAbas(); }catch(e){}
@@ -7789,7 +7814,7 @@ const dId = (op, nome, i) => 'dia_' + op + '_' + nome + '_' + i;
 let diaUnsub = null, diaTimer = null, diaDados = null, diaOcupado = false;
 /* "ciclo" = a data de Brasília (UTC-3) deslocada pela hora de encerramento: antes da hora ainda vale o ciclo do dia anterior */
 function cicloDe(hora){
-  const p = String(hora || '06:00').split(':').map(Number);
+  const p = String(hora || '15:00').split(':').map(Number);
   return new Date(Date.now() - 3*3600e3 - (((p[0]||0)*60) + (p[1]||0))*60e3).toISOString().slice(0,10);
 }
 async function gz(str){
@@ -7852,12 +7877,12 @@ async function diaApagarOp(op){
 /* abre uma operação nova (apaga a anterior no Firebase) ou, com "adotar", só passa a seguir a operação que outro computador abriu */
 async function diaNovoEspaco(o){
   if(o.adotar){ gdnDia.op = o.adotar; try{ await GDN_IDB.set('dia_op', o.adotar); await GDN_IDB.del('dia_op_pend'); }catch(e){} return true; }
-  const velho = gdnDia.op, hora = (diaDados && diaDados.resetHora) || '06:00', novo = o.novoOp || ('m' + Date.now());
+  const velho = gdnDia.op, hora = (diaDados && diaDados.resetHora) || '15:00', novo = o.novoOp || ('m' + Date.now());
   gdnDia.op = novo; gdnDia._ult = {};
   try{ await GDN_IDB.set('dia_op', novo); }catch(e){}
   if(!auth.currentUser){ try{ await GDN_IDB.set('dia_op_pend', novo); }catch(e){} return false; }
   try{
-    await setDoc(diaRef, {op:novo, ciclo:o.ciclo || cicloDe(hora), resetHora:hora, criadoEm:serverTimestamp(), criadoPor:auth.currentUser.email || '', motivo:o.motivo || 'manual'});
+    await setDoc(diaRef, {op:novo, ciclo:o.ciclo || cicloDe(hora), resetHora:hora, horaV3:true, criadoEm:serverTimestamp(), criadoPor:auth.currentUser.email || '', motivo:o.motivo || 'manual'});
     try{ await GDN_IDB.del('dia_op_pend'); }catch(e){}
     if(velho && velho !== novo) await diaApagarOp(velho);
     return true;
@@ -7874,7 +7899,7 @@ async function diaSetHora(h){
 }
 async function diaVerificarCiclo(){
   if(!diaDados || window.__GDN_RESETANDO) return;
-  const ciclo = cicloDe(diaDados.resetHora || '06:00');
+  const ciclo = cicloDe(diaDados.resetHora || '15:00');
   if(diaDados.ciclo === ciclo) return;
   const criado = diaDados.criadoEm && diaDados.criadoEm.toMillis ? diaDados.criadoEm.toMillis() : 0;
   if(!criado || Date.now() - criado < 4*3600e3){   /* zerada há pouco (ou ainda sem hora do servidor): só acompanha o ciclo, sem zerar de novo */
@@ -7897,7 +7922,11 @@ async function diaIniciar(){
   try{
     gdnDia.status('☁ Conectando ao Firebase…');
     let d = null; { const sn = await getDoc(diaRef); if(sn.exists()) d = sn.data(); }
-    const hora = (d && d.resetHora) || '06:00', ciclo = cicloDe(hora);
+    if(d && !d.horaV3){   /* passa o horário salvo no Firebase para 15:00, sem zerar o dia */
+      d = Object.assign({}, d, {resetHora:'15:00', ciclo:cicloDe('15:00'), horaV3:true});
+      await setDoc(diaRef, {resetHora:d.resetHora, ciclo:d.ciclo, horaV3:true}, {merge:true});
+    }
+    const hora = (d && d.resetHora) || '15:00', ciclo = cicloDe(hora);
     if(!d){ gdnDia.op = null; await diaNovoEspaco({novoOp:'c' + ciclo, ciclo, motivo:'inicial'}); const sn = await getDoc(diaRef); d = sn.exists() ? sn.data() : {op:gdnDia.op, ciclo, resetHora:hora}; }
     let localOp = null, pend = null;
     try{ localOp = await GDN_IDB.get('dia_op'); pend = await GDN_IDB.get('dia_op_pend'); }catch(e){}
@@ -7913,12 +7942,14 @@ async function diaIniciar(){
     if(!localOp){ try{ await GDN_IDB.set('dia_op', d.op); }catch(e){} }
     await diaVerificarCiclo();
     if(window.__GDN_RESETANDO) return;
+    window.__GDN_OP_INICIO = (d.criadoEm && d.criadoEm.toMillis) ? d.criadoEm.toMillis() : 0;
     await gdnDia.iniciar(d.op);
+    try{ window.pdDescartarAntiga(); }catch(e){ console.warn(e); }
     diaEscutarDados(d.op);
     diaEscutar();
     diaTimer = setInterval(diaVerificarCiclo, 60000);
     const el = document.getElementById('diaResetHora'); if(el && d.resetHora) el.value = d.resetHora;
-    gdnDia.status('☁ Dados do dia salvos no Firebase (operação '+d.op+'). A operação é encerrada sozinha às '+(d.resetHora || '06:00')+' (Brasília) ou ao clicar em "Novo dia / limpar operação".');
+    gdnDia.status('☁ Dados do dia salvos no Firebase (operação '+d.op+'). A operação é encerrada sozinha às '+(d.resetHora || '15:00')+' (Brasília) ou ao clicar em "Novo dia / limpar operação".');
   }catch(e){
     console.error('Dia no Firebase (iniciar)', e);
     gdnDia.status('⚠ Sem acesso ao Firebase para o dia ('+((e && (e.code||e.message))||e)+'). Os dados continuam só neste navegador. Confira as regras do Firestore para a coleção gdn_docas.', true);
@@ -10247,7 +10278,7 @@ window.pdFiles = async function(fileList){
   say('Lendo "'+f.name+'"…','ok');
   try{
     var r = await lerLinha(f);
-    S.linha = {nome:f.name, data:r.data, n:r.n, plates:r.plates, diag:r.diag||'', avisos:r.avisos||[]};
+    S.linha = {ts:Date.now(), nome:f.name, data:r.data, n:r.n, plates:r.plates, diag:r.diag||'', avisos:r.avisos||[]};
     if(r.data) S.data = iso(r.data);
     persist(); window.pdRender(); try{ renderArquivosCarregados(); renderFluxo(); }catch(e){}
     say('Linha de Produto lida: '+r.n+' placa(s)'+(r.data?' · data '+pdDataBR(r.data):'')+'.','ok');
@@ -10260,6 +10291,9 @@ window.pdLimpar = function(){
   if(!confirm('Remover a Linha de Produto carregada nesta aba?')) return;
   S.linha = null; persist(); window.pdRender(); try{ renderArquivosCarregados(); }catch(e){}
 };
+/* Linha de Produto sem carimbo, ou enviada antes do início da operação atual, é de operação já limpa */
+function pdVelha(l){ return !!l && !(l.ts && l.ts >= (window.__GDN_OP_INICIO||0) - 600000); }
+window.pdDescartarAntiga = function(){ if(!pdVelha(S.linha)) return; S.linha = null; MODEL = null; GRADE = null; persist(); window.pdRender(); try{ renderArquivosCarregados(); renderFluxo(); }catch(e){} };
 window.pdNovoDia = function(){ S.linha = null; S.data = ''; MODEL = null; GRADE = null; persist(); window.pdRender(); };
 window.pdOpt = function(){ S.data = $('pdData').value; S.prio = lista($('pdPrio').value); persist(); window.pdRender(); };
 window.pdPadrao = function(){ S.prio = null; persist(); window.pdRender(); };
@@ -10397,7 +10431,7 @@ restore();
 if(window.gdnDia) window.gdnDia.registrar('painel', {
   get: function(){ return {linha:S.linha, data:S.data, prio:S.prio}; },
   tem: function(){ return !!S.linha; },
-  set: function(p){ S.linha = p.linha||null; S.data = p.data||''; S.prio = p.prio||null; persist(); window.pdRender(); }
+  set: function(p){ S.linha = pdVelha(p.linha) ? null : (p.linha||null); S.data = p.data||''; S.prio = p.prio||null; persist(); window.pdRender(); }
 });
 })();
 </script>
@@ -11369,6 +11403,10 @@ var KOV='gdn_rf_ov_v1', KUS='gdn_rf_user_v1', OV={}, OFF={}, SEL=null, IMP={};  
 var FILIAIS_BTN=[{rot:'CAJ 01',cod:'33'},{rot:'D0',cod:'D0'},{rot:'CJ 5',cod:'05'},{rot:'INCL',cod:'INCL'}], FIL='', INCF='';
 /* INCL exige escolher junto a FILIAL das inclusões (CAJ 01, D0 ou CJ 5): a mesma carga recebe inclusões de filiais diferentes, cada uma com seu PRÉ/NFs/romaneio */
 function incPfx(){ return 'i'+(INCF||'')+'_'; }
+/* cada filial tem a sua base de romaneio, volumes, NFs, valor e contador de impressos (prefixo por filial; sem filial marcada, como antes) */
+var CAMPOS_FIL=['rom','volBase','vol','nfs','valor'];
+function filPfx(){ return FIL==='INCL' ? incPfx() : (FIL ? 'f'+FIL+'_' : ''); }
+function impK(k){ return filPfx()+k; }
 function incSemFil(){ return FIL==='INCL' && !INCF; }
 function incAvisoFil(){ toast('Com INCL, escolha também a FILIAL (CAJ 01, D0 ou CJ 5).','err'); }
 function incDaFilial(o){   /* {pre,nfs} das inclusões da filial escolhida; arquivo sem coluna de filial: usa tudo */
@@ -11382,8 +11420,8 @@ function normF(c){ c=String(c==null?'':c).trim().toUpperCase(); if(/^D-?0$/.test
 /* envio rápido (~0,4 s) do registro 'romaneio' do dia (digitados, contador de impressos, 1º romaneio). Carga/filial selecionadas NÃO são replicadas: cada usuário tem a sua */
 function selSync(){ try{ var g=window.gdnDia; if(!g || window.__GDN_RESETANDO) return; g.salvar('romaneio'); clearTimeout(g._t.romaneio); g._t.romaneio=setTimeout(function(){ g._enviar('romaneio'); },400); }catch(e){} }
 /* contador de romaneios efetivados: ROM = cargas já impressas; TOT = total de cargas. Grava na base do dia junto com o resto do 'romaneio' */
-function rfCont(L){ var t=document.getElementById('rfTot'), r=document.getElementById('rfRomEf'); if(!t||!r) return; t.value=L.length; r.value=L.filter(function(m){ return IMP[m.k]; }).length; }
-function rfImpMarca(ks){ var mudou=false; ks.forEach(function(k){ if(k && !IMP[k]){ IMP[k]=1; mudou=true; } }); if(mudou){ selSync(); rfRender(); } }
+function rfCont(L){ var t=document.getElementById('rfTot'), r=document.getElementById('rfRomEf'); if(!t||!r) return; t.value=L.length; r.value=L.filter(function(m){ return IMP[impK(m.k)]; }).length; }
+function rfImpMarca(ks){ var mudou=false; ks.forEach(function(k){ if(k && !IMP[impK(k)]){ IMP[impK(k)]=1; mudou=true; } }); if(mudou){ selSync(); rfRender(); } }
 window.rfIniMudou=function(){ selSync(); rfRender(); };
 window.rfFilMatch=function(f){ return !FIL || normF(f)===FIL; };
 window.rfFilialSel=function(){ return FIL; };
@@ -11397,14 +11435,14 @@ function rfFilBtns(){
   var b=el.querySelector('.rff-b'), i=el.querySelector('.rff-i');
   b.innerHTML=FILIAIS_BTN.map(function(f){ return '<button type="button" class="'+((FIL===f.cod||(FIL==='INCL'&&INCF===f.cod))?'on':'')+'" title="Filial '+f.cod+'" onclick="rfFilialSet(\''+f.cod+'\')">'+f.rot+'</button>'; }).join('');
   var im=el.querySelector('.rff-img');
-  if(im){ im.innerHTML = FIL==='INCL' ? '<button type="button" onclick="document.getElementById(\'rfIncImg\').click()" title="Suba (ou cole com Ctrl+V) a imagem da tabela de inclusões: FILIAL, SERIE, NF, PLACA, SEQUENCIA, MOTIVO, Pré. A SEQUENCIA é o nº da carga; a placa vem da Lista de Carga." style="width:100%;flex:none">🖼 Subir imagem das inclusões</button><div id="rfImgSt" class="rff-i" style="margin-top:4px">'+esc(window.__rfImgTxt||'ou cole a imagem com Ctrl+V')+'</div>' : ''; }
+  if(im){ im.innerHTML = FIL==='INCL' ? '<button type="button" onclick="document.getElementById(\'rfIncImg\').click()" title="Suba (ou cole com Ctrl+V) a imagem da tabela de inclusões: FILIAL, SERIE, NF, PLACA, SEQUENCIA, MOTIVO, Pré. A carga é identificada pela PLACA na Lista de Carga." style="width:100%;flex:none">🖼 Subir imagem das inclusões</button><div id="rfImgSt" class="rff-i" style="margin-top:4px">'+esc(window.__rfImgTxt||'ou cole a imagem com Ctrl+V')+'</div>' : ''; }
   i.style.color = incSemFil() ? '#ff6b6b' : '';
   i.textContent = FIL==='INCL' ? (INCF ? 'Usando só o PRÉ das inclusões da filial '+(FILIAIS_BTN.filter(function(f){return f.cod===INCF;})[0]||{}).rot+'. Clique em INCL de novo para desmarcar' : 'INCL: escolha também a FILIAL (CAJ 01, D0 ou CJ 5) das inclusões') : FIL ? 'Usando só os PRÉs da filial '+(FILIAIS_BTN.filter(function(f){return f.cod===FIL;})[0]||{}).rot+' (clique de novo para desmarcar)' : 'Nenhuma marcada: usa todos os PRÉs da carga';
 }
 try{ OV=JSON.parse(localStorage.getItem(KOV)||'{}')||{}; }catch(e){ OV={}; }
 /* carimbo do dia (mesmo critério do encerramento da operação: data de Brasília deslocada pela hora de encerramento). Dados de outro dia não são reaproveitados */
 var KDIA='gdn_rf_dia_v1';
-function rfHoje(){ var h=((document.getElementById('diaResetHora')||{}).value||'06:00'), p=String(h).split(':').map(Number); return new Date(Date.now()-3*3600e3-(((p[0]||0)*60)+(p[1]||0))*60e3).toISOString().slice(0,10); }
+function rfHoje(){ var h=((document.getElementById('diaResetHora')||{}).value||'15:00'), p=String(h).split(':').map(Number); return new Date(Date.now()-3*3600e3-(((p[0]||0)*60)+(p[1]||0))*60e3).toISOString().slice(0,10); }
 (function(){ try{ var d=localStorage.getItem(KDIA), h=rfHoje(); if(d!==h){ if(Object.keys(OV).length||d){ OV={}; localStorage.removeItem(KOV); } localStorage.setItem(KDIA,h); } }catch(e){} })();
 function ov(){ try{ localStorage.setItem(KOV,JSON.stringify(OV)); localStorage.setItem(KDIA,rfHoje()); }catch(e){} try{ if(window.gdnDia && !window.__GDN_RESETANDO) window.gdnDia.salvar('romaneio'); }catch(e){} }
 function nk(p){ return String(p==null?'':p).toUpperCase().replace(/[^A-Z0-9]/g,''); }
@@ -11445,7 +11483,7 @@ function modelo(){
   var ini=parseInt((document.getElementById('rfIni')||{}).value,10);
   return itens.map(function(it,i){
     var a=it.a, k=nk(a.placa), p=fm[k]||{}, o=OV[k]||{}, t=ts[k]||{vol:0,nf:0};
-    var _ip=incPfx(); if(FIL==='INCL') o=Object.assign({},o,{rom:o[_ip+'rom'], volBase:o[_ip+'volBase'], nfs:o[_ip+'nfs'], valor:o[_ip+'valor']});   /* romaneio das INCLUSÕES é separado: nº, volumes, NFs e valor próprios (prefixo i_) */
+    var _ip=filPfx(); if(_ip){ var og=o; o=Object.assign({},og); CAMPOS_FIL.forEach(function(c){ o[c]=og[_ip+c]; }); }   /* romaneio, volumes, NFs e valor separados por filial (e INCLUSÕES) */
     var alt=!!o.alt_placa; if(alt) p={mot:o.alt_mot||'',rg:o.alt_rg||'',transp:o.alt_transp||'',cpf:o.alt_cpf||''};   /* ALTERAÇÃO: placa/motorista/transportadora trocados pela frota */
     var pres=(FIL==='INCL'?[]:(a.pres||[])).filter(function(x){return rfFilMatch(x.filial);}).map(function(x){return x.preRomaneio;}).filter(Boolean);
     if(FIL!=='INCL' && !pres.length && !(FIL && (a.pres||[]).length)){ try{ pres=(tsInfoPlaca(a.placa).presOutros)||[]; }catch(e){} }
@@ -11558,7 +11596,7 @@ window.rfImprimirFack=function(){
 window.rfSel=function(k){ SEL=k; selSync(); rfRender(); };
 window.rfTog=function(k,on){ if(on) delete OFF[k]; else OFF[k]=true; };
 window.rfMarcar=function(on){ OFF={}; if(!on) modelo().forEach(function(m){ OFF[m.k]=true; }); rfRender(); };
-window.rfSet=function(k,c,v){ if(FIL==='INCL' && (c==='rom'||c==='volBase'||c==='nfs'||c==='valor')){ if(!INCF){ incAvisoFil(); rfRender(); return; } c=incPfx()+c; } (OV[k]=OV[k]||{})[c]=String(v).trim(); ov(); rfRender(); };
+window.rfSet=function(k,c,v){ if(CAMPOS_FIL.indexOf(c)>=0){ if(incSemFil()){ incAvisoFil(); rfRender(); return; } c=filPfx()+c; } (OV[k]=OV[k]||{})[c]=String(v).trim(); ov(); rfRender(); };
 
 /* ---------- ALTERAÇÃO: troca de placa / motorista / transportadora pedida pela frota ----------
    A carga continua a mesma (a chave interna segue a placa original): romaneio, volumes, NFs, valor, PRÉ e doca não mudam.
@@ -11730,7 +11768,7 @@ function rfIncInfo(L){
 }
 
 /* ---------- INCLUSÕES POR IMAGEM (OCR): tabela FILIAL | SERIE | NF | PLACA | SEQUENCIA | MOTIVO | Pré.
-   SEQUENCIA = nº da carga na Lista de Carga → de lá vem a placa; motorista/CPF vêm da Programação pela placa (mesmo caminho do Copiar para o GAN).
+   A carga é achada pela PLACA na Lista de Carga; motorista/CPF vêm da Programação pela placa (mesmo caminho do Copiar para o GAN).
    Grava no mesmo lugar do Excel de inclusões (OV[placa].inc_pre / inc_nfs). Só carrega o leitor de imagem (Tesseract) quando se usa este recurso. ---------- */
 function imgTxt(t){ window.__rfImgTxt=t; var e=document.getElementById('rfImgSt'); if(e) e.textContent=t; }
 function imgLib(){
@@ -11765,11 +11803,23 @@ function imgParse(text){
   });
   return out;
 }
+/* acha a carga pela PLACA da tabela. Se o leitor trocou caracteres parecidos (O/0, I/1, B/8…), só aceita quando UMA única carga da lista combina */
+function imgPlacaCanon(p){
+  var L={'0':'O','1':'I','2':'Z','5':'S','6':'G','8':'B'}, N={O:'0',Q:'0',D:'0',I:'1',L:'1',Z:'2',S:'5',G:'6',B:'8'}, M={O:'0',I:'1',Z:'2',S:'5',G:'6',B:'8'};
+  p=nk(p); if(p.length!==7) return p;
+  return p.split('').map(function(c,i){ var t=i<3?L:(i===4?M:N); return t[c]||c; }).join('');
+}
+function imgAchaPlaca(placa,byP){
+  if(byP[placa]) return byP[placa];
+  var alvo=imgPlacaCanon(placa), achou={};
+  Object.keys(byP).forEach(function(p){ if(imgPlacaCanon(p)===alvo) achou[byP[p].k]=byP[p]; });
+  var ks=Object.keys(achou); return ks.length===1 ? achou[ks[0]] : null;
+}
 function imgAplicar(rows){
-  var L=modelo(), byN={}, byP={}; L.forEach(function(m){ byN[m.n]=m; byP[m.k]=m; byP[nk(m.placaOrig)]=m; });
+  var L=modelo(), byP={}; L.forEach(function(m){ byP[m.k]=m; byP[nk(m.placa)]=m; byP[nk(m.placaOrig)]=m; });
   var res={}, sem=[], semFil=0;
   rows.forEach(function(r){
-    var m=byN[r.seq]||byP[r.placa], key=m?m.k:null;
+    var m=imgAchaPlaca(r.placa,byP), key=m?m.k:null;   /* o vínculo é SEMPRE pela placa; a SEQUENCIA não é o nº da carga */
     if(!key){ sem.push('seq '+r.seq+' ('+plc(r.placa)+')'); key=r.placa; }
     var e=res[key]||(res[key]={pre:[],nf:{},n:m?m.n:null,fil:{}});
     if(e.pre.indexOf(r.pre)<0) e.pre.push(r.pre); e.nf[r.nf]=1;
@@ -11822,6 +11872,20 @@ window.rfNovoDia=function(){
   ['rfIni','rfpCarga','rfpRom','rfpVol','rfpNfs','rfpVal'].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=''; });   /* o User (KUS) é preferência e é mantido */
   rfRender();
 };
+/* dados de outro usuário: redesenha só com a aba 11 aberta e quando quem está usando faz uma pausa (espera no máximo 6 s),
+   juntando várias atualizações em um único redesenho. As ações do próprio usuário continuam imediatas. */
+var rfUltAcao=0, rfRemT=null, rfRemDesde=0;
+['pointerdown','keydown','input'].forEach(function(n){ document.addEventListener(n,function(){ rfUltAcao=Date.now(); },true); });
+function rfRedesenharRemoto(){
+  if(!rfRemDesde) rfRemDesde=Date.now();
+  clearTimeout(rfRemT);
+  rfRemT=setTimeout(function tentar(){
+    var v=document.getElementById('view-romaneiofack');
+    if(v && !v.classList.contains('active')){ rfRemDesde=0; return; }   /* ao abrir a aba ela já se redesenha */
+    if(Date.now()-rfUltAcao<900 && Date.now()-rfRemDesde<6000){ rfRemT=setTimeout(tentar,400); return; }
+    rfRemDesde=0; window.rfRender();
+  },300);
+}
 if(window.gdnDia) window.gdnDia.registrar('romaneio',{
   /* aceita atualização do outro usuário mesmo com o cursor no painel (CARGA etc.); só espera se o cursor está nos campos da tabela, que seriam redesenhados */
   podeAplicar:function(a){ return !(a && a.closest && a.closest('#rfBox')); },
@@ -11832,7 +11896,7 @@ if(window.gdnDia) window.gdnDia.registrar('romaneio',{
     OV=(p&&p.ov)||{}; if(p && ('imp' in p)) IMP=p.imp||{};
     if(p && ('ini' in p)){ var ei=document.getElementById('rfIni'); if(ei && document.activeElement!==ei) ei.value=p.ini||''; }
     try{ localStorage.setItem(KOV,JSON.stringify(OV)); }catch(e){}
-    rfRender();
+    rfRedesenharRemoto();
   }
 });
 window.rfOV=function(){ return OV; };
