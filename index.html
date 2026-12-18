@@ -2042,7 +2042,7 @@ function _saveStateImpl(force){
   catch(e1){
     /* 1ª tentativa de recuperação: apaga só chaves ANTIGAS desta ferramenta (prefixo gdn_) e tenta de novo */
     try{
-      const antigas=[]; for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if(k && k.indexOf('gdn_')===0 && k!==STORAGE_KEY && k!=='gdn_ff_assinatura_v1' && k!=='gdn_ff_assin_nome_v1') antigas.push(k); }
+      const antigas=[]; for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if(k && k.indexOf('gdn_')===0 && k!==STORAGE_KEY && k!=='gdn_ff_assinatura_v1' && k!=='gdn_ff_assin_nome_v1' && !/^gdn_(rf_|reset_epoch|novodia)/.test(k)) antigas.push(k);   /* gdn_rf_* = campos digitados do Romaneio Fake (dados do dia): não são "antigos" */ }
       antigas.forEach(k=>localStorage.removeItem(k));
       localStorage.removeItem(STORAGE_KEY);
       localStorage.setItem(STORAGE_KEY, json); GDN_IDB.del('state');
@@ -3613,7 +3613,10 @@ function consolidarUploads(){
     }
     // já tem esse PRÉ nesta própria carga? evita duplicar ao consolidar 2x
     if(carga.pres.find(p=>p.preRomaneio===g.preRomaneio && p.filial===g.filial)) return;
-    carga.pres.push({preRomaneio:g.preRomaneio, filial:g.filial, qtdEntrega:heblsMap[g.preRomaneio]||0, dataEntrega:g.dataEntrega});
+    /* Log de NF enviado antes (ou em outro envio): a quantidade ficou guardada no PRÉ sem placa; sem isto a carga nascia com 0 entregas */
+    let _qtdPre = heblsMap[g.preRomaneio];
+    if(_qtdPre==null){ const _orf = (STATE.presOrfaos||[]).find(o=>o.preRomaneio===g.preRomaneio); _qtdPre = _orf ? (parseInt(_orf.qtdEntrega)||0) : 0; }
+    carga.pres.push({preRomaneio:g.preRomaneio, filial:g.filial, qtdEntrega:_qtdPre||0, dataEntrega:g.dataEntrega});
     presIndex[key] = g.placa;
     presAdicionados++;
   });
