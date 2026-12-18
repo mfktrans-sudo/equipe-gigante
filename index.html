@@ -884,6 +884,8 @@
         <select id="pFilial" onchange="renderPainel()"></select>
         <select id="pOnda" onchange="renderPainel()"></select>
         <button class="primary" onclick="rodarAlocacao()">Rodar alocação ▶</button>
+        <button onclick="document.getElementById('pListaManualArq').click()" title="Carrega uma lista de carga feita manualmente (planilha com PLACAS e DOCA CAJ-1, ex.: 129 (1ªONDA)) e monta a lista de carga a partir dela">📂 Carregar lista manual</button>
+        <input type="file" id="pListaManualArq" accept=".xlsx,.xls,.csv" style="display:none" onchange="pCarregarListaManual(this)">
         <button class="primary" onclick="otimizarOndas()" title="Sobe para a onda anterior toda carga que tenha doca livre numa onda menor (ex.: 3ª onda → 2ª onda). Mantém ajustes manuais e cargas da base TS.">⚡ Otimizar ondas</button>
       </div>
     </div>
@@ -906,6 +908,7 @@
         <div class="desc">Lista <b>Acumulada</b> (todas as filiais, cada PRÉ na coluna da sua filial) e uma lista para cada filial — CAJ-33, CAJ-05 e D-0 (Golden Store) — com doca, onda, placa e região. O nº da carga é o mesmo em todas as listas. Respeita os filtros acima.</div></div>
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
         <label style="display:flex;gap:5px;align-items:center;margin:0;" title="Mantém a tabela e o mapa de docas visíveis ao rolar a página"><input type="checkbox" id="pFixar" checked onchange="pAplicarFixar()"> 📌 fixar ao rolar</label>
+        <button onclick="pAlterarPre()" title="O Roadshow cancelou/trocou o número do PRÉ depois de enviar os arquivos: troca o número em toda a ferramenta (carga, lista, órfãos)">✏️ Alterar nº do PRÉ</button>
         <button class="primary" onclick="exportarCargasFilialExcel()">⬇ Excel Acumulado + filiais</button>
       </div>
     </div>
@@ -4485,6 +4488,71 @@ function rodarAlocacao(silencioso, auto){
   if(!silencioso) toast(msgAloc, 'ok');
   return msgAloc;
 }
+/* =========================================================
+   CARREGAR LISTA DE CARGA MANUAL (aba 1 · Lista de Carga)
+   Quando a lista de carga é montada à mão, carrega-se a planilha (colunas PLACAS e DOCA CAJ-1, ex.: "129 (1ªONDA)") e a
+   ferramenta cria a lista a partir dela: cada placa vai para a doca/onda informada, como ajuste manual (não é descartada
+   por alocação automática). Usa as cargas (PRÉs) já consolidadas; cargas que não estão na planilha ficam pendentes.
+   ========================================================= */
+function pCarregarListaManual(inp){
+  const f = inp && inp.files && inp.files[0]; if(!f) return;
+  const rd = new FileReader();
+  rd.onload = function(){ try{ pAplicarListaManual(rd.result, f.name); }catch(e){ console.error(e); toast('Não consegui ler a lista manual: '+e.message,'err'); } inp.value=''; };
+  rd.onerror = function(){ toast('Erro ao abrir o arquivo.','err'); inp.value=''; };
+  rd.readAsArrayBuffer(f);
+}
+function pAplicarListaManual(buf, nomeArq){
+  if(!STATE.cargas.length){ toast('Consolide os arquivos antes: a lista manual usa as cargas (PRÉs) já consolidadas.','err'); return; }
+  const wb = XLSX.read(buf, {type:'array'});
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, defval:''});
+  const nh = s => String(s==null?'':s).toUpperCase().replace(/[^A-Z0-9]/g,'');
+  let hi = -1, cP = -1, cD = -1;
+  for(let i=0;i<Math.min(rows.length,30) && hi<0;i++){
+    const r = rows[i]||[]; let p=-1, d=-1;
+    r.forEach((v,j)=>{ const k=nh(v); if(p<0 && (k==='PLACA'||k==='PLACAS')) p=j; if(d<0 && k.indexOf('DOCA')===0) d=j; });
+    if(p>=0 && d>=0){ hi=i; cP=p; cD=d; }
+  }
+  if(hi<0){ toast('Não achei as colunas PLACAS e DOCA CAJ-1 na planilha.','err'); return; }
+  const lista = [], vistos = {}, dupPlaca = [], semDoca = [];
+  for(let i=hi+1;i<rows.length;i++){
+    const r = rows[i]||[], placa = placaKey(r[cP]), txt = String(r[cD]==null?'':r[cD]);
+    if(!placa) continue;
+    const m = /(\d+)\s*(?:\(\s*(\d+)\s*[ªº°]?\s*ONDA\s*\))?/i.exec(txt);
+    if(!m){ semDoca.push(placa); continue; }
+    if(vistos[placa]){ dupPlaca.push(placa); continue; }
+    vistos[placa] = 1;
+    lista.push({placa:placa, doca:parseInt(m[1],10), onda:m[2]?parseInt(m[2],10):1});
+  }
+  if(!lista.length){ toast('A planilha não tem linhas com placa e doca.','err'); return; }
+  if(STATE.alocacao.length && !confirm('Já existe uma lista de carga ('+STATE.alocacao.length+' carga(s)). Substituir pela lista manual "'+nomeArq+'" ('+lista.length+' placa(s))?')) return;
+  try{ revincularTransportadoras(); }catch(e){}
+  const achaCarga = pl => STATE.cargas.find(c=>placaKey(c.placa)===pl) || STATE.cargas.find(c=>c.placaOrig && placaKey(c.placaOrig)===pl);
+  const ocup = {}, resultado = [], usadas = new Set(), semCarga = [], conflito = [];
+  lista.forEach(it=>{
+    const c = achaCarga(it.placa);
+    if(!c){ semCarga.push(it.placa); return; }
+    if(usadas.has(c.id)){ dupPlaca.push(it.placa); return; }
+    const k = it.doca+'|'+it.onda;
+    if(ocup[k]){ conflito.push(it.placa+' ('+it.doca+' · '+it.onda+'ª onda já usada por '+ocup[k]+')'); return; }
+    ocup[k] = it.placa; usadas.add(c.id);
+    const row = baseAlocRow(c, c.transportadora||null, 'AJUSTADO', it.doca, '', it.onda);
+    row.docaManual = it.doca; row.listaManual = true;
+    resultado.push(row);
+  });
+  const pend = STATE.cargas.filter(c=>!usadas.has(c.id));
+  pend.forEach(c=> resultado.push(baseAlocRow(c, c.transportadora||null, 'ALTERAR', null, 'Placa não consta na lista de carga manual')));
+  STATE.alocacao = resultado;
+  saveState();
+  atualizarTodasAsAbas();
+  const nOk = resultado.length - pend.length;
+  toast('Lista manual carregada: '+nOk+' carga(s) com doca/onda'+(pend.length?' · '+pend.length+' pendente(s) (placa fora da planilha)':'')+'.','ok');
+  const av = [];
+  if(semCarga.length) av.push('sem carga consolidada: '+semCarga.join(', '));
+  if(conflito.length) av.push('doca/onda repetida: '+conflito.join('; '));
+  if(dupPlaca.length) av.push('placa repetida na planilha: '+dupPlaca.join(', '));
+  if(semDoca.length) av.push('sem doca: '+semDoca.join(', '));
+  if(av.length) setTimeout(()=>toast('Atenção — '+av.join(' | ')+'.','err'), 400);
+}
 /* Reatualiza todas as telas dependentes: ao rodar a alocação, Consolidação, Alocação, Dashboard,
    Painel por doca/onda, Cargas por filial e Backup ficam prontos, como se o processo já tivesse sido concluído. */
 function atualizarTodasAsAbas(){
@@ -6683,6 +6751,48 @@ function pTrocaPlacaRender(){
   ${trocas.map(it=>{ const c=STATE.cargas.find(x=>x.id===it.a.cargaId); return `<tr><td class="mono">${it.n}</td><td class="mono">${pEsc(c.placaOrig)}</td><td class="mono"><b>${pEsc(c.placa)}</b></td><td>${pEsc(it.a.transportadora||'—')}</td><td><button class="small" onclick="pTrocaPlacaReverter('${pEsc(c.placa)}','${pEsc(c.placaOrig)}')">Reverter</button></td></tr>`; }).join('')}
   </tbody></table></div>`;
 }
+/* =========================================================
+   ALTERAR Nº DO PRÉ (aba 1 · Cargas do dia por filial)
+   O Roadshow às vezes envia os arquivos e depois cancela/troca o número do PRÉ. Troca só o NÚMERO do PRÉ em todos os lugares
+   onde ele está guardado (cargas consolidadas, lista de carga/alocação e PREs órfãos). Filial, quantidade de NFs, placa, doca,
+   onda e região permanecem como estão. Como as demais abas leem esses mesmos dados, elas passam a mostrar o novo número.
+   ========================================================= */
+function pAlterarPre(){
+  const norm = v => String(v==null?'':v).trim().replace(/\s+/g,'').replace(/^0+/,'');
+  if(!STATE.cargas.length && !(STATE.presOrfaos||[]).length){ toast('Não há PRÉs carregados para alterar.','err'); return; }
+  const deRaw = prompt('Alterar nº do PRÉ\n\nInforme o número do PRÉ ATUAL (o que será substituído):','');
+  if(deRaw===null) return;
+  const de = norm(deRaw);
+  if(!de){ toast('Informe o número do PRÉ atual.','err'); return; }
+  const mCarga = [], mAloc = [], mOrf = [];
+  STATE.cargas.forEach(c=>(c.pres||[]).forEach(x=>{ if(norm(x.preRomaneio)===de) mCarga.push({c:c, x:x}); }));
+  STATE.alocacao.forEach(a=>(a.pres||[]).forEach(x=>{ if(norm(x.preRomaneio)===de) mAloc.push({a:a, x:x}); }));
+  (STATE.presOrfaos||[]).forEach(o=>{ if(norm(o.preRomaneio)===de) mOrf.push(o); });
+  if(!mCarga.length && !mAloc.length && !mOrf.length){ toast('O PRÉ '+de+' não foi encontrado.','err'); return; }
+  const paraRaw = prompt('PRÉ atual: '+de+'\n\nInforme o NOVO número do PRÉ:','');
+  if(paraRaw===null) return;
+  const para = norm(paraRaw);
+  if(!para){ toast('Informe o novo número do PRÉ.','err'); return; }
+  if(para===de){ toast('O PRÉ atual e o novo são iguais.','err'); return; }
+  // não deixa criar PRÉ repetido na mesma filial (a ferramenta identifica PRÉ + filial)
+  const filiaisDe = new Set(mCarga.map(m=>String(m.x.filial)));
+  const dup = STATE.cargas.some(c=>(c.pres||[]).some(x=>norm(x.preRomaneio)===para && filiaisDe.has(String(x.filial))));
+  if(dup){ toast('O PRÉ '+para+' já existe nesta filial em outra carga. Nada foi alterado.','err'); return; }
+  const num = a => { const it = pCargasNumeradas().find(z=>z.a===a); return it ? it.n : '?'; };
+  const linhas = [];
+  mCarga.forEach(m=>{
+    const a = STATE.alocacao.find(z=>z.cargaId===m.c.id);
+    linhas.push('• Carga '+(a?num(a):'—')+' · placa '+m.c.placa+' · filial '+(typeof nomeFilial==='function'?nomeFilial(m.x.filial):m.x.filial));
+  });
+  mOrf.forEach(o=>linhas.push('• PRÉ órfão (sem placa) · filial '+(o.filial||'—')));
+  if(!confirm('Trocar o número do PRÉ '+de+' → '+para+'?\n\n'+(linhas.join('\n')||'—')+'\n\nSó o número muda: filial, qtd de NFs, placa, doca e onda ficam como estão.')) return;
+  mCarga.forEach(m=>{ m.x.preRomaneio = para; });
+  mAloc.forEach(m=>{ m.x.preRomaneio = para; });     // cópia da lista de carga salva (quando não é o mesmo objeto da carga)
+  mOrf.forEach(o=>{ o.preRomaneio = para; });
+  saveState();
+  atualizarTodasAsAbas();
+  toast('PRÉ '+de+' alterado para '+para+' ('+(mCarga.length+mOrf.length)+' registro'+((mCarga.length+mOrf.length)>1?'s':'')+').','ok');
+}
 function renderCargasFilial(){
   const elT=document.getElementById('pFilialTabs'), elB=document.getElementById('pFilialTabela');
   if(!elT||!elB) return;
@@ -8862,10 +8972,13 @@ function listaViva(){
       var nums = [], qtd = 0;
       pp.forEach(function(p){ var v = String(p.preRomaneio); if(nums.indexOf(v)<0) nums.push(v); qtd += (parseInt(p.qtdEntrega)||0); });
       /* NF's por filial (33 = principal, 05) — independente do total acima; as da D0 entram em calcular() */
-      var q33 = 0, q05 = 0;
+      var q33 = 0, q05 = 0, qD0 = 0;
       pres.forEach(function(p){ var n = (parseInt(p.qtdEntrega)||0);
-        if(typeof isFilialPrincipal==='function' && isFilialPrincipal(p.filial)) q33 += n; else if(String(p.filial)==='05') q05 += n; });
-      out.push({seq:it.n, placa:String(a.placa||'').toUpperCase(), prerom:nums.join('/'), qtd:qtd, q33:q33, q05:q05, tipo:a.transportadora||'', motorista:'', rg:''});
+        if(typeof isFilialPrincipal==='function' && isFilialPrincipal(p.filial)) q33 += n; else if(String(p.filial)==='05') q05 += n;
+        else if(/^d[\s-]*0$/i.test(String(p.filial==null?'':p.filial).trim())) qD0 += n; });
+      /* D0: NFs dos PREs da filial D0 (igual 33/05). Se o total acima já usou todos os PREs (carga sem PRÉ da 33), a D0 já está dentro de qtd */
+      var d0JaNoTotal = (pp === pres);
+      out.push({seq:it.n, placa:String(a.placa||'').toUpperCase(), prerom:nums.join('/'), qtd:qtd, q33:q33, q05:q05, qD0:qD0, d0JaNoTotal:d0JaNoTotal, tipo:a.transportadora||'', motorista:'', rg:''});
     });
   }catch(e){ console.warn('Saída: não consegui ler a Lista de carga da aba 1', e); return []; }
   return out;
@@ -8883,18 +8996,18 @@ function calcular(){
     var idx = {};
     LISTA_ATUAL.forEach(function(l){
       var k = norm(l.placa), g = idx[k];
-      if(!g){ g = idx[k] = {seq:l.seq, placa:l.placa, pres:[], qtd:0, q33:0, q05:0, tipo:l.tipo, motorista:l.motorista, rg:l.rg, seqs:[]}; base.push(g); }
-      g.seqs.push(l.seq); g.seq = Math.min(g.seq, l.seq); g.qtd += l.qtd; g.q33 += (l.q33||0); g.q05 += (l.q05||0);
+      if(!g){ g = idx[k] = {seq:l.seq, placa:l.placa, pres:[], qtd:0, q33:0, q05:0, qD0:0, qD0Extra:0, tipo:l.tipo, motorista:l.motorista, rg:l.rg, seqs:[]}; base.push(g); }
+      g.seqs.push(l.seq); g.seq = Math.min(g.seq, l.seq); g.qtd += l.qtd; g.q33 += (l.q33||0); g.q05 += (l.q05||0); g.qD0 += (l.qD0||0); if(!l.d0JaNoTotal) g.qD0Extra += (l.qD0||0);
       cleanPre(l.prerom).split('/').forEach(function(p){ if(p && g.pres.indexOf(p)<0) g.pres.push(p); });
     });
   }else{
-    LISTA_ATUAL.forEach(function(l){ base.push({seq:l.seq, placa:l.placa, pres:cleanPre(l.prerom).split('/').filter(Boolean), qtd:l.qtd, q33:l.q33, q05:l.q05, tipo:l.tipo, motorista:l.motorista, rg:l.rg, seqs:[l.seq]}); });
+    LISTA_ATUAL.forEach(function(l){ base.push({seq:l.seq, placa:l.placa, pres:cleanPre(l.prerom).split('/').filter(Boolean), qtd:l.qtd, q33:l.q33, q05:l.q05, qD0:(l.qD0||0), qD0Extra:(l.d0JaNoTotal?0:(l.qD0||0)), tipo:l.tipo, motorista:l.motorista, rg:l.rg, seqs:[l.seq]}); });
   }
   var cargas = base.map(function(b){
     var p = progMap[norm(b.placa)] || null;
     var rot = rotuloTransp((p && p.transp) || cadastroTransp(b.placa) || b.tipo);
     var fast = rot==='FASTSHOP', preencher = fast || S.opts.terceiros;
-    return {seq:b.seq, seqs:b.seqs, placa:b.placa, prerom:b.pres.join('/'), qtd:b.qtd, q33:b.q33, q05:b.q05, qtdD0:0, transp:rot, fast:fast,
+    return {seq:b.seq, seqs:b.seqs, placa:b.placa, prerom:b.pres.join('/'), qtd:b.qtd, q33:b.q33, q05:b.q05, qtdD0:0, _qD0pre:(b.qD0||0), _qD0extra:(b.qD0Extra||0), transp:rot, fast:fast,
       regiao:p ? p.regiao : '', naProg:!!p,
       motorista: preencher ? ((p&&p.motorista)||b.motorista) : '', rg: preencher ? ((p&&p.rg)||b.rg) : '',
       placaVeic: preencher ? b.placa : '', coletas:[]};
@@ -8903,6 +9016,9 @@ function calcular(){
   cargas.forEach(function(c){ var k = norm(c.placa); if(!porPlaca[k]) porPlaca[k] = c; });
   /* QTD NF também conta as notas da filial D0 da placa (vêm do Tipo de Residência carregado na aba 3) */
   try{ if(typeof window.kcNfD0DaPlaca==='function') Object.keys(porPlaca).forEach(function(k){ var n = window.kcNfD0DaPlaca(porPlaca[k].placa)||0; if(n){ porPlaca[k].qtd = (Number(porPlaca[k].qtd)||0) + n; porPlaca[k].qtdD0 = n; } }); }catch(e){ console.warn('Saída: notas D0 não somadas', e); }
+  /* NF's da D0: se a planilha Tipo de Residência não trouxe notas D0 para a placa, usa a quantidade dos PREs da filial D0 (igual 33/05) */
+  try{ Object.keys(porPlaca).forEach(function(k){ var c = porPlaca[k];
+    if(!(Number(c.qtdD0)>0) && Number(c._qD0pre)>0){ c.qtdD0 = c._qD0pre; if(Number(c._qD0extra)>0) c.qtd = (Number(c.qtd)||0) + c._qD0extra; } }); }catch(e){ console.warn('Saída: notas D0 dos PREs não somadas', e); }
   /* NF's das filiais 33 e 05: se o PRÉ da carga veio sem quantidade (0), usa a contagem de NFs da planilha Tipo de Residência (aba 3) para a placa */
   try{ if(typeof window.kcNfFilialDaPlaca==='function') Object.keys(porPlaca).forEach(function(k){ var c = porPlaca[k], add = 0;
     if(!(Number(c.q33)>0)){ var n33 = window.kcNfFilialDaPlaca('33', c.placa)||0; if(n33){ c.q33 = n33; add += n33; } }
