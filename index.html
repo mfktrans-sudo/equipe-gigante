@@ -1852,15 +1852,37 @@ function gdnCanon(x){ return JSON.stringify(x, (k,v)=> (v && typeof v==='object'
 function gdnEq(a,b){ return gdnCanon(a) === gdnCanon(b); }
 function gdnObj(x){ return !!x && typeof x === 'object' && !Array.isArray(x); }
 function gdnVazio(x){ return x === undefined || x === null || x === '' || (typeof x === 'object' && !Object.keys(x).length); }
-function gdnMesclar3(base, loc, rem){   /* base = última versão sincronizada, loc = deste computador, rem = do banco */
+/* Listas do módulo 'estado' mescladas carga a carga (e não a lista inteira) quando dois usuários mexem nelas ao mesmo tempo */
+const GDN_LISTAS_ID = {cargas:'id', alocacao:'cargaId'};
+function gdnMesclarLista(base, loc, rem, chave){
+  const b = Array.isArray(base) ? base : [];
+  if(gdnEq(loc, b)) return rem;                    /* só o outro mudou */
+  if(gdnEq(rem, b) || gdnEq(loc, rem)) return loc; /* só este computador mudou, ou ficaram iguais */
+  const mapa = (arr)=>{ const m = new Map(); for(const x of arr){ if(!x || typeof x!=='object' || x[chave]===undefined || x[chave]===null || m.has(x[chave])) return null; m.set(x[chave], x); } return m; };
+  const mb = mapa(b), ml = mapa(loc), mr = mapa(rem);
+  if(!mb || !ml || !mr) return null;               /* sem identificador confiável: segue o comportamento de sempre */
+  const out = [], vistos = new Set();
+  const dec = (id)=>{
+    const inL = ml.has(id), inR = mr.has(id), inB = mb.has(id);
+    if(inL && inR){ const l = ml.get(id), r = mr.get(id); if(gdnEq(l, r)) return l; if(inB && gdnEq(l, mb.get(id))) return r; return l; }
+    if(inL){ return (inB && gdnEq(ml.get(id), mb.get(id))) ? undefined : ml.get(id); }   /* o outro apagou e aqui não mudou: fica apagado */
+    return (inB && gdnEq(mr.get(id), mb.get(id))) ? undefined : mr.get(id);              /* aqui apagou e lá não mudou: fica apagado */
+  };
+  rem.concat(loc).forEach(x=>{ const id = x[chave]; if(vistos.has(id)) return; vistos.add(id); const v = dec(id); if(v !== undefined) out.push(v); });
+  return out;
+}
+function gdnMesclar3(base, loc, rem, _ctx){   /* base = última versão sincronizada, loc = deste computador, rem = do banco */
   /* sem versão anterior em comum: um lado vazio NUNCA apaga o que o outro carregou */
   if(base === undefined){ if(gdnVazio(loc)) return rem; if(gdnVazio(rem)) return loc; }
+  if((_ctx==='estado:cargas' || _ctx==='estado:alocacao') && Array.isArray(loc) && Array.isArray(rem)){
+    const ml = gdnMesclarLista(base, loc, rem, GDN_LISTAS_ID[_ctx.slice(7)]); if(ml) return ml;
+  }
   if(!gdnObj(loc) || !gdnObj(rem)) return gdnEq(loc, base) ? rem : loc;
   base = gdnObj(base) ? base : {};
   const out = {};
   new Set(Object.keys(loc).concat(Object.keys(rem), Object.keys(base))).forEach(k=>{
     const L = k in loc, R = k in rem, B = k in base;
-    if(L && R) out[k] = gdnMesclar3(base[k], loc[k], rem[k]);
+    if(L && R) out[k] = gdnMesclar3(base[k], loc[k], rem[k], _ctx==='estado' ? 'estado:'+k : undefined);
     else if(L){ if(!B || !gdnEq(loc[k], base[k])) out[k] = loc[k]; }      /* criado/alterado aqui; se o outro apagou e aqui não mudou, fica apagado */
     else if(R){ if(!B || !gdnEq(rem[k], base[k])) out[k] = rem[k]; }      /* criado/alterado lá; se aqui apagou e lá não mudou, fica apagado */
   });
@@ -1951,7 +1973,7 @@ const gdnDia = window.gdnDia = {
       this._ult[nome] = rec.json; this._tl[nome] = rec.t;
       if(this._mescla(nome)){
         const rem = JSON.parse(rec.json), loc = api.get();
-        if(!(rem && loc && rem.dia !== loc.dia)){ const mer = gdnMesclar3(baseAnt, loc, rem); this._aplicarTela(nome, mer); if(!gdnEq(mer, rem)) this.salvar(nome); return; }
+        if(!(rem && loc && rem.dia !== loc.dia)){ const mer = gdnMesclar3(baseAnt, loc, rem, nome); this._aplicarTela(nome, mer); if(!gdnEq(mer, rem)) this.salvar(nome); return; }
       }
       gdnTelaLocal(()=>api.set(JSON.parse(rec.json)));
     }catch(e){ console.error('Dia no Firebase (tempo real '+nome+')', e); if(esp < 6000){ clearTimeout(this._rt[nome]); this._rt[nome] = setTimeout(()=>this._puxar(nome, esp+2000), 2000); } }
@@ -1976,13 +1998,13 @@ const gdnDia = window.gdnDia = {
       const rem = JSON.parse(rec.json);
       if(rem && local && rem.dia !== local.dia) return null;        /* outro dia: não mistura */
       let base = {}; try{ if(this._ult[nome]) base = JSON.parse(this._ult[nome]); }catch(e){}
-      return {dados: gdnMesclar3(base, local, rem), remJson: rec.json, remT: rec.t};
+      return {dados: gdnMesclar3(base, local, rem, nome), remJson: rec.json, remT: rec.t};
     }catch(e){ return null; }
   },
   _aplicarTela(nome, dados, antes){   /* coloca na tela o resultado da mesclagem, sem perder o que foi digitado enquanto isso */
     const api = this.mods[nome]; if(!api) return;
     let fin = dados; const cur = api.get();
-    if(antes !== undefined && !gdnEq(cur, antes)) fin = gdnMesclar3(antes, cur, dados);
+    if(antes !== undefined && !gdnEq(cur, antes)) fin = gdnMesclar3(antes, cur, dados, nome);
     if(!gdnEq(fin, cur)) gdnTelaLocal(()=>api.set(JSON.parse(JSON.stringify(fin))));
     if(!gdnEq(fin, dados)) this.salvar(nome);
   },
@@ -2000,7 +2022,12 @@ const gdnDia = window.gdnDia = {
           console.warn('[FAST HUB] Firebase trouxe o dia VAZIO, mas há dados neste computador: dados locais mantidos e reenviados.');
           this.salvar(nome); gdnRedesenharUpload(); return;
         }
-        api.set(_rem); gdnRedesenharUpload();
+        let _fin = _rem, _manteve = false;
+        if(nome==='estado' && api.tem && api.tem()){   /* campo vazio no Firebase mas preenchido aqui (ex.: base TS enviada antes de a conexão terminar): mantém o local e envia ao banco */
+          const _loc = api.get(); _fin = Object.assign({}, _rem);
+          GDN_DIA_CAMPOS.forEach(k=>{ if(gdnVazio(_rem && _rem[k]) && !gdnVazio(_loc[k])){ _fin[k] = _loc[k]; _manteve = true; } });
+        }
+        api.set(_fin); if(_manteve) this.salvar(nome); gdnRedesenharUpload();
       }
       else if(api.tem()){ this._ult[nome] = null; this.salvar(nome); }
     }catch(e){
