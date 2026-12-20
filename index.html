@@ -11714,7 +11714,7 @@ function modelo(){
     /* REGRA ISCA: FAKE da 33 sempre leva a isca. D0 e 05: se a carga tem PRÉ da 33, a isca ja consta na 33 (nao soma de novo); sem 33, soma a isca. */
     var iscaJa33=(FIL==='D0'||FIL==='05')&&(a.pres||[]).some(function(x){ return normF(x&&x.filial)==='33'; });
     var isca=temIsca(a.placa)&&!iscaJa33, vb=(o.volBase!=null&&o.volBase!=='')?String(o.volBase):'', volFin;
-    if(vb!=='') volFin=num(vb)+(isca?1:0); else if(o.vol!=null&&o.vol!=='') volFin=o.vol; else volFin=(FIL==='INCL'?'':(t.vol||''));
+    if(vb!=='') volFin=num(vb);   /* só a volumetria digitada: NÃO soma a isca (nem coleta) */ else if(o.vol!=null&&o.vol!=='') volFin=o.vol; else volFin=(FIL==='INCL'?'':(t.vol||''));
     return { k:k, n:it.n, placa:plc(alt?o.alt_placa:a.placa), alt:alt, placaOrig:plc(a.placa), pre:pres.join('/'), doca:doca, mot:(p.mot||''), rg:(p.rg||''), transpNome:transp,
       cod:o.cod||(window.rfCodAuto?window.rfCodAuto(alt?o.alt_placa:a.placa,p):''), rom:o.rom!=null&&o.rom!==''?o.rom:'',
       vol:volFin, volBase:vb, isca:isca, nfs:o.nfs!=null&&o.nfs!==''?o.nfs:(nNF||(FIL&&rel[placaKey(a.placa)]?0:'')), valor:o.valor||'', dest:o.of_dest||'', lacre:o.of_lacre||'' };
@@ -11769,7 +11769,7 @@ function rfpAtualiza(L){
   set('rfpCarga', m?m.n:''); set('rfpRom', m?m.rom:''); set('rfpVol', m?m.volBase:''); set('rfpNfs', m?m.nfs:''); set('rfpVal', m?m.valor:'');
   var inf=document.getElementById('rfpInfo'); if(!inf) return;
   inf.innerHTML = m ? '<b>'+esc(m.placa)+'</b>'+(m.alt?' <i>(alterada · era '+esc(m.placaOrig)+')</i>':'')+' · '+esc(m.transpNome)+' · '+esc(m.mot)+' · RG '+esc(m.rg)+' · PRÉ '+esc(m.pre)+(FIL&&!m.pre?' <b>(sem PRÉ desta filial nesta carga)</b>':'')+' · Doca '+esc(m.doca)
-     +' — Volumes na folha: <b>'+esc(fmtVol(num(m.vol)))+'</b>'+(m.isca?(m.volBase!==''?' (digitado '+esc(m.volBase)+' + 1 da isca)':' · placa com isca'):'')
+     +' — Volumes na folha: <b>'+esc(fmtVol(num(m.vol)))+'</b>'+''
      +(String(m.valor)===''?' · <b>valor em branco: sai faixa preta</b>':'')
      : 'Digite o número da carga para preencher.';
 }
