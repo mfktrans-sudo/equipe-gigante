@@ -11685,6 +11685,16 @@ function nfsDaLista(a){
       var pp=pres.filter(function(x){ return typeof isFilialPrincipal==='function' && isFilialPrincipal(x.filial); }); if(!pp.length) pp=pres;
       pp.forEach(function(x){ q+=(parseInt(x.qtdEntrega)||0); });
     }
+    /* a qtd de entregas dos PRÉs (folha de saída) inclui as coletas da placa: desconta, cada coleta na filial do PRÉ a que está ligada (padrão: filial principal) */
+    if(f!=='D0'){ try{
+      var _pk=placaKey(a.placa), _col=((typeof window.kcColetasDoDia==='function'?window.kcColetasDoDia():[])||[]).filter(function(c){ return c && c.placa && placaKey(c.placa)===_pk; }), _d=0;
+      _col.forEach(function(c){
+        var _x=pres.filter(function(x){ return String(x.preRomaneio)===String(c.pre); })[0];
+        var _fc=_x ? normF(_x.filial) : '33';
+        if(!f ? (_fc!=='D0') : _fc===f) _d++;
+      });
+      q=Math.max(0,q-_d);
+    }catch(e){} }
     if(f==='D0'){ q=0; if(typeof window.kcNfD0DaPlaca==='function') q=window.kcNfD0DaPlaca(a.placa)||0; }
     else if(f){ if(!q && typeof window.kcNfFilialDaPlaca==='function') q=window.kcNfFilialDaPlaca(f,a.placa)||0; }
     else {
@@ -11715,6 +11725,7 @@ function modelo(){
     var iscaJa33=(FIL==='D0'||FIL==='05')&&(a.pres||[]).some(function(x){ return normF(x&&x.filial)==='33'; });
     var isca=temIsca(a.placa)&&!iscaJa33, vb=(o.volBase!=null&&o.volBase!=='')?String(o.volBase):'', volFin;
     if(vb!=='') volFin=num(vb);   /* só a volumetria digitada: NÃO soma a isca (nem coleta) */ else if(o.vol!=null&&o.vol!=='') volFin=o.vol; else volFin=(FIL==='INCL'?'':(t.vol||''));
+    if(isca && volFin!=='' && volFin!=null) volFin=num(volFin)+1;   /* REGRA ISCA: carga com isca soma +1 volume na folha */
     return { k:k, n:it.n, placa:plc(alt?o.alt_placa:a.placa), alt:alt, placaOrig:plc(a.placa), pre:pres.join('/'), doca:doca, mot:(p.mot||''), rg:(p.rg||''), transpNome:transp,
       cod:o.cod||(window.rfCodAuto?window.rfCodAuto(alt?o.alt_placa:a.placa,p):''), rom:o.rom!=null&&o.rom!==''?o.rom:'',
       vol:volFin, volBase:vb, isca:isca, nfs:o.nfs!=null&&o.nfs!==''?o.nfs:(nNF||(FIL&&rel[placaKey(a.placa)]?0:'')), valor:o.valor||'', dest:o.of_dest||'', lacre:o.of_lacre||'' };
