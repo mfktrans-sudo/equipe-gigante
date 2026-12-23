@@ -7832,7 +7832,7 @@ function iniciarSyncIscas(){
     if(iscaUltimo !== canon(iscaDados())){                           // o banco é a fonte da verdade
       const C = STATE.config = STATE.config||{};
       C.iscaMapa = rem.mapa; C.iscaTerrExtra = rem.terrExtra; C.iscaRegioesExtra = rem.regioesExtra; C.iscaTerritorios = rem.territorios;
-      try{ if(STATE.iscaLote) ilDistribuir(); else saveState(); }catch(e){}
+      try{ if(STATE.iscaLote) ilDistribuir(true); else saveState(); }catch(e){}
       try{ renderIscas(); }catch(e){}
     }
     iscaStatus('☁ Parâmetros das iscas salvos no Firebase ('+Object.keys(rem.mapa).length+' áreas com região) — iguais em todos os computadores.');
