@@ -11176,6 +11176,7 @@ function prodExcel(){
    +'csLimpar csDrop csFiles csRegImportar csRegMudou csRegExemplo kcLimpar kcDrop kcFiles '
    +'ffArquivos ffLimpar ffAssinNomeAplicar ffAssinRestaurar ffAssinTrocar relArquivos relLimpar relUsarListaAba1 '
    +'prodAdd prodLimpar prodRemFile prEqAdd prEqDel prEqEdit prFaltLimpar prFaltRem pdLimpar pdDrop pdFiles pdPadrao '
+   +'pdRemover kcExcluirColeta kcRemoverPlacaManual prLimparArqs toggleDocaTS addDocaExtraTS removeDocaExtraTS updateUnidadeTS '
    +'bkRestaurarArquivos novaOperacao abasMarcarTodas abasRestaurarPadrao setAbaVisivel').split(/\s+/);
   LISTA.forEach(function(n){
     const f=window[n]; if(typeof f!=='function') return;
@@ -11983,6 +11984,7 @@ window.rfIncArquivo=function(inp){
   fr.readAsArrayBuffer(f);
 };
 window.rfIncLimpar=function(){
+  if(window.gdnTravaAtiva && window.gdnTravaAtiva() && !(window.ehNivel1 && window.ehNivel1())){ alert('🔒 Operação travada neste horário: não é possível alterar, editar ou excluir o que já foi rodado.\n\nProcure o administrador.'); return; }
   var tem=Object.keys(OV).some(function(k){ return OV[k] && OV[k].inc_pre; }); if(!tem){ toast('Não há inclusões anexadas.','ok'); return; }
   if(!confirm('Remover as inclusões anexadas (PRÉ e NFs do Excel)?\n\nOs demais dados digitados do Romaneio não são alterados.')) return;
   incLimparOV(); ov(); selSync(); rfRender();
