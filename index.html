@@ -724,8 +724,8 @@
       <div style="display:grid;gap:4px;">
         <div id="fluxoOpcoes" style="display:none;gap:4px;">
         <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);cursor:pointer;"><input type="checkbox" id="fluxoAuto" checked onchange="fluxoAutoMudou()"> Consolidar e alocar sozinho após o envio</label>
-        <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);cursor:pointer;" title="Quando uma nova versão da ferramenta for aplicada, apaga os arquivos e dados do dia em todas as abas (F5 não apaga: o dia fica salvo no Firebase). Configurações, cadastros e equipe são mantidos."><input type="checkbox" id="limparAoAtualizar" onchange="limparAoAtualizarMudou()"> Limpar a operação quando uma nova versão da ferramenta for aplicada</label>
-        <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);" title="Na hora escolhida (horário de Brasília) a operação em andamento é encerrada: arquivos e dados do dia são apagados em todas as abas e computadores. Se alguém já tiver zerado há menos de 4 horas, não zera de novo."> Encerrar e limpar a operação sozinho às <input type="time" id="diaResetHora" value="15:00" onchange="gdnDia.setHora(this.value)" style="width:auto;padding:2px 6px"> (Brasília)</label>
+        <label style="display:none;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);cursor:pointer;" title="Quando uma nova versão da ferramenta for aplicada, apaga os arquivos e dados do dia em todas as abas (F5 não apaga: o dia fica salvo no Firebase). Configurações, cadastros e equipe são mantidos."><input type="checkbox" id="limparAoAtualizar" onchange="limparAoAtualizarMudou()"> Limpar a operação quando uma nova versão da ferramenta for aplicada</label>
+        <label style="display:none;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text-1);" title="Na hora escolhida (horário de Brasília) a operação em andamento é encerrada: arquivos e dados do dia são apagados em todas as abas e computadores. Se alguém já tiver zerado há menos de 4 horas, não zera de novo."> Encerrar e limpar a operação sozinho às <input type="time" id="diaResetHora" value="15:00" onchange="gdnDia.setHora(this.value)" style="width:auto;padding:2px 6px"> (Brasília)</label>
         </div>
         <div id="diaNuvemStatus" style="display:none;font-size:12px;color:var(--text-2);"></div>
       </div>
@@ -1549,13 +1549,13 @@
 <div class="view" id="view-trava">
   <div class="panel">
     <div class="panel-head"><div><h2>Trava da operação</h2>
-      <div class="desc">Na janela configurada (padrão: das 22:30 às 00:00, horário de Brasília), depois que a Lista de Carga foi rodada, nada do que já foi rodado pode ser alterado, editado ou excluído em nenhuma aba. Quem tentar vê a mensagem “procure o administrador”. Só o administrador (jeronimos@fastshop.com.br) continua com acesso total durante a trava e é o único que muda esta configuração. A configuração é salva no Firebase e vale para todos os computadores.</div></div>
+      <div class="desc">Na janela configurada (padrão: das 22:30 às 15:00 do dia seguinte, horário de Brasília), depois que a Lista de Carga foi rodada, nada do que já foi rodado pode ser alterado, editado ou excluído em nenhuma aba. Quem tentar vê a mensagem “procure o administrador”. Só o administrador (jeronimos@fastshop.com.br) continua com acesso total durante a trava e é o único que muda esta configuração. A configuração é salva no Firebase e vale para todos os computadores.</div></div>
     </div>
     <div id="tvStatus" style="padding:12px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg-2);margin-bottom:12px;"></div>
     <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
       <label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer;font-size:13px;margin:0;"><input type="checkbox" id="tvAtivo"> Trava ativada</label>
       <label style="display:inline-flex;gap:6px;align-items:center;font-size:13px;margin:0;">Início <input type="time" id="tvIni" value="22:30"></label>
-      <label style="display:inline-flex;gap:6px;align-items:center;font-size:13px;margin:0;">Fim <input type="time" id="tvFim" value="00:00"></label>
+      <label style="display:inline-flex;gap:6px;align-items:center;font-size:13px;margin:0;">Fim <input type="time" id="tvFim" value="15:00"></label>
       <button class="primary small" id="tvSalvar" onclick="gdnTravaSalvar()">Salvar</button>
     </div>
     <div id="tvInfo" style="margin-top:10px;font-size:12.5px;color:var(--text-2);"></div>
@@ -8046,7 +8046,7 @@ async function diaVerificarCiclo(){
     try{ await setDoc(diaRef, {ciclo}, {merge:true}); diaDados.ciclo = ciclo; }catch(e){}
     return;
   }
-  gdnDia.reiniciar('horario', {novoOp:'c' + ciclo, ciclo});   /* id fixo por ciclo: dois computadores zerando juntos chegam à mesma operação */
+  try{ await setDoc(diaRef, {ciclo}, {merge:true}); diaDados.ciclo = ciclo; }catch(e){}   /* virada do horário: NÃO apaga nada (só o botão Novo dia, por um administrador) */
 }
 function diaEscutar(){
   diaUnsub = onSnapshot(diaRef, snap => {
@@ -8071,12 +8071,12 @@ async function diaIniciar(){
     let localOp = null, pend = null;
     try{ localOp = await GDN_IDB.get('dia_op'); pend = await GDN_IDB.get('dia_op_pend'); }catch(e){}
     if(pend && localOp && pend === localOp && d.op !== localOp){   /* a limpeza anterior não chegou ao Firebase: refaz agora */
-      gdnDia.op = d.op; await diaNovoEspaco({novoOp:localOp, ciclo, motivo:'pendente'});
+      try{ await GDN_IDB.del('dia_op_pend'); await GDN_IDB.del('dia_op'); }catch(_){} localOp = null;   /* limpeza pendente antiga não é refeita sozinha */
       const sn = await getDoc(diaRef); if(sn.exists()) d = sn.data();
     }
     diaDados = d;
     if(_GDN_VEIO_ATUALIZACAO && !_GDN_FLAG_NOVODIA && limparAoAtualizarLigado()){   /* nova versão da ferramenta aplicada */
-      gdnDia.op = d.op; gdnDia.reiniciar('atualizacao', {novoOp:'m' + Date.now(), ciclo}); return;
+      /* nova versão NÃO apaga a operação */
     }
     if(localOp && localOp !== d.op){ gdnDia.op = d.op; gdnDia.reiniciar('outro', {adotar:d.op}); return; }   /* este computador ficou com uma operação antiga */
     if(!localOp){ try{ await GDN_IDB.set('dia_op', d.op); }catch(e){} }
@@ -8089,7 +8089,7 @@ async function diaIniciar(){
     diaEscutar();
     diaTimer = setInterval(diaVerificarCiclo, 60000);
     const el = document.getElementById('diaResetHora'); if(el && d.resetHora) el.value = d.resetHora;
-    gdnDia.status('☁ Dados do dia salvos no Firebase (operação '+d.op+'). A operação é encerrada sozinha às '+(d.resetHora || '15:00')+' (Brasília) ou ao clicar em "Novo dia / limpar operação".');
+    gdnDia.status('☁ Dados do dia salvos no Firebase (operação '+d.op+'). A operação só é apagada quando um administrador clicar em "Novo dia / limpar operação".');
   }catch(e){
     console.error('Dia no Firebase (iniciar)', e);
     gdnDia.status('⚠ Sem acesso ao Firebase para o dia ('+((e && (e.code||e.message))||e)+'). Os dados continuam só neste navegador. Confira as regras do Firestore para a coleção gdn_docas.', true);
@@ -11138,7 +11138,7 @@ function prodExcel(){
 (function(){
   const ADMIN = 'jeronimos@fastshop.com.br';
   const MSG = '🔒 Operação travada neste horário: não é possível alterar, editar ou excluir o que já foi rodado.\n\nProcure o administrador.';
-  function cfg(){ const c=(STATE.config&&STATE.config.travaOp)||{}; return {ativo:c.ativo!==false, ini:c.ini||'22:30', fim:c.fim||'00:00'}; }
+  function cfg(){ const c=(STATE.config&&STATE.config.travaOp)||{}; return {ativo:c.ativo!==false, ini:c.ini||'22:30', fim:'15:00'}; }
   function mins(s){ const m=/^(\d{1,2}):(\d{2})$/.exec(String(s||'').trim()); return m?(+m[1]%24)*60+(+m[2]):null; }
   function agoraSeg(){
     try{
@@ -11179,7 +11179,7 @@ function prodExcel(){
    +'bkRestaurarArquivos novaOperacao abasMarcarTodas abasRestaurarPadrao setAbaVisivel').split(/\s+/);
   LISTA.forEach(function(n){
     const f=window[n]; if(typeof f!=='function') return;
-    window[n]=function(){ if(travada() && !(n==='relArquivos' && window.ehNivel1 && window.ehNivel1())){ avisar(); refresh(); return false; } return f.apply(this,arguments); };
+    window[n]=function(){ if(n==='novaOperacao'){ if(arguments[0]!==true && !ehAdmin()){ alert('Somente um administrador pode usar Novo dia / limpar operação.'); return false; } return f.apply(this,arguments); } if(travada() && !(n==='relArquivos' && window.ehNivel1 && window.ehNivel1())){ avisar(); refresh(); return false; } return f.apply(this,arguments); };
   });
   /* opções de alocação (checkboxes com saveState direto no HTML) */
   document.addEventListener('change', function(ev){
@@ -11213,7 +11213,7 @@ function prodExcel(){
     const a=document.getElementById('tvAtivo'), i=document.getElementById('tvIni'), f=document.getElementById('tvFim'), b=document.getElementById('tvSalvar');
     if(!a) return;
     a.checked=c.ativo; i.value=c.ini; f.value=c.fim;
-    [a,i,f,b].forEach(function(x){ x.disabled=!adm; });
+    [a,i,f,b].forEach(function(x){ x.disabled=!adm; }); f.disabled=true;
     pintar();
     if(!_tm) _tm=setInterval(function(){ const v=document.getElementById('view-trava'); if(v && v.classList.contains('active')) pintar(); },1000);
   };
@@ -11661,7 +11661,7 @@ try{ OV=JSON.parse(localStorage.getItem(KOV)||'{}')||{}; }catch(e){ OV={}; }
 /* carimbo do dia (mesmo critério do encerramento da operação: data de Brasília deslocada pela hora de encerramento). Dados de outro dia não são reaproveitados */
 var KDIA='gdn_rf_dia_v1';
 function rfHoje(){ var h=((document.getElementById('diaResetHora')||{}).value||'15:00'), p=String(h).split(':').map(Number); return new Date(Date.now()-3*3600e3-(((p[0]||0)*60)+(p[1]||0))*60e3).toISOString().slice(0,10); }
-(function(){ try{ var d=localStorage.getItem(KDIA), h=rfHoje(); if(d!==h){ if(Object.keys(OV).length||d){ OV={}; localStorage.removeItem(KOV); } localStorage.setItem(KDIA,h); } }catch(e){} })();
+(function(){ try{ localStorage.setItem(KDIA,rfHoje()); }catch(e){} })();
 function ov(){ try{ localStorage.setItem(KOV,JSON.stringify(OV)); localStorage.setItem(KDIA,rfHoje()); }catch(e){} try{ if(window.gdnDia && !window.__GDN_RESETANDO) window.gdnDia.salvar('romaneio'); }catch(e){} }
 function nk(p){ return String(p==null?'':p).toUpperCase().replace(/[^A-Z0-9]/g,''); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
@@ -12121,7 +12121,7 @@ if(window.gdnDia) window.gdnDia.registrar('romaneio',{
   get:function(){ return {ov:OV, imp:IMP, ini:((document.getElementById('rfIni')||{}).value||''), dia:rfHoje()}; },   /* CARGA e FILIAL selecionadas são locais de cada usuário: não vão para o Firebase (antes o "Limpar digitados" de um ADM limpava a tela do outro) */
   tem:function(){ return Object.keys(OV).length>0 || Object.keys(IMP).length>0 || !!((document.getElementById('rfIni')||{}).value); },
   set:function(p){
-    if(p && p.dia && p.dia!==rfHoje()) p={ov:{},imp:{},ini:''};   /* registro salvo em outro dia: descarta */
+    /* registro de outro dia é mantido: só o Novo dia apaga */
     OV=(p&&p.ov)||{}; if(p && ('imp' in p)) IMP=p.imp||{};
     if(p && ('ini' in p)){ var ei=document.getElementById('rfIni'); if(ei && document.activeElement!==ei) ei.value=p.ini||''; }
     try{ localStorage.setItem(KOV,JSON.stringify(OV)); }catch(e){}
