@@ -1549,13 +1549,13 @@
 <div class="view" id="view-trava">
   <div class="panel">
     <div class="panel-head"><div><h2>Trava da operação</h2>
-      <div class="desc">Na janela configurada (padrão: das 22:30 às 15:00 do dia seguinte, horário de Brasília), depois que a Lista de Carga foi rodada, nada do que já foi rodado pode ser alterado, editado ou excluído em nenhuma aba. Quem tentar vê a mensagem “procure o administrador”. Só o administrador (jeronimos@fastshop.com.br) continua com acesso total durante a trava e é o único que muda esta configuração. A configuração é salva no Firebase e vale para todos os computadores.</div></div>
+      <div class="desc">Na janela configurada (padrão: das 22:30 às 02:00 do dia seguinte, horário de Brasília), depois que a Lista de Carga foi rodada, nada do que já foi rodado pode ser alterado, editado ou excluído em nenhuma aba. Quem tentar vê a mensagem “procure o administrador”. Só o administrador (jeronimos@fastshop.com.br) continua com acesso total durante a trava e é o único que muda esta configuração. A configuração é salva no Firebase e vale para todos os computadores.</div></div>
     </div>
     <div id="tvStatus" style="padding:12px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg-2);margin-bottom:12px;"></div>
     <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
       <label style="display:inline-flex;gap:6px;align-items:center;cursor:pointer;font-size:13px;margin:0;"><input type="checkbox" id="tvAtivo"> Trava ativada</label>
       <label style="display:inline-flex;gap:6px;align-items:center;font-size:13px;margin:0;">Início <input type="time" id="tvIni" value="22:30"></label>
-      <label style="display:inline-flex;gap:6px;align-items:center;font-size:13px;margin:0;">Fim <input type="time" id="tvFim" value="15:00"></label>
+      <label style="display:inline-flex;gap:6px;align-items:center;font-size:13px;margin:0;">Fim <input type="time" id="tvFim" value="02:00"></label>
       <button class="primary small" id="tvSalvar" onclick="gdnTravaSalvar()">Salvar</button>
     </div>
     <div id="tvInfo" style="margin-top:10px;font-size:12.5px;color:var(--text-2);"></div>
@@ -8046,7 +8046,12 @@ async function diaVerificarCiclo(){
     try{ await setDoc(diaRef, {ciclo}, {merge:true}); diaDados.ciclo = ciclo; }catch(e){}
     return;
   }
-  try{ await setDoc(diaRef, {ciclo}, {merge:true}); diaDados.ciclo = ciclo; }catch(e){}   /* virada do horário: NÃO apaga nada (só o botão Novo dia, por um administrador) */
+  /* virada das 15:00 sem "Novo dia": faz a mesma limpeza do botão (confere antes no banco se outro computador já limpou) */
+  try{
+    const sn = await getDoc(diaRef), at = sn.exists() ? sn.data() : null;
+    if(!at || at.op !== gdnDia.op || at.ciclo === ciclo || window.__GDN_RESETANDO) return;
+    gdnDia.reiniciar('horario', {novoOp:'c' + ciclo, ciclo});
+  }catch(e){ console.warn('Limpeza automática do dia', e); }   /* sem conexão: tenta de novo em 1 minuto */
 }
 function diaEscutar(){
   diaUnsub = onSnapshot(diaRef, snap => {
@@ -11138,7 +11143,7 @@ function prodExcel(){
 (function(){
   const ADMIN = 'jeronimos@fastshop.com.br';
   const MSG = '🔒 Operação travada neste horário: não é possível alterar, editar ou excluir o que já foi rodado.\n\nProcure o administrador.';
-  function cfg(){ const c=(STATE.config&&STATE.config.travaOp)||{}; return {ativo:c.ativo!==false, ini:c.ini||'22:30', fim:'15:00'}; }
+  function cfg(){ const c=(STATE.config&&STATE.config.travaOp)||{}; return {ativo:c.ativo!==false, ini:c.ini||'22:30', fim:(c.fimEditavel&&c.fim)||'02:00'}; }
   function mins(s){ const m=/^(\d{1,2}):(\d{2})$/.exec(String(s||'').trim()); return m?(+m[1]%24)*60+(+m[2]):null; }
   function agoraSeg(){
     try{
@@ -11214,7 +11219,7 @@ function prodExcel(){
     const a=document.getElementById('tvAtivo'), i=document.getElementById('tvIni'), f=document.getElementById('tvFim'), b=document.getElementById('tvSalvar');
     if(!a) return;
     a.checked=c.ativo; i.value=c.ini; f.value=c.fim;
-    [a,i,f,b].forEach(function(x){ x.disabled=!adm; }); f.disabled=true;
+    [a,i,f,b].forEach(function(x){ x.disabled=!adm; });
     pintar();
     if(!_tm) _tm=setInterval(function(){ const v=document.getElementById('view-trava'); if(v && v.classList.contains('active')) pintar(); },1000);
   };
@@ -11223,7 +11228,7 @@ function prodExcel(){
     const a=document.getElementById('tvAtivo'), i=document.getElementById('tvIni').value, f=document.getElementById('tvFim').value;
     if(mins(i)==null||mins(f)==null||mins(i)===mins(f)){ alert('Informe horários válidos e diferentes para início e fim.'); return; }
     STATE.config=STATE.config||{};
-    STATE.config.travaOp={ativo:a.checked, ini:i, fim:f};
+    STATE.config.travaOp={ativo:a.checked, ini:i, fim:f, fimEditavel:true};
     saveState();
     try{ toast('Trava da operação salva.','ok'); }catch(e){}
     pintar();
